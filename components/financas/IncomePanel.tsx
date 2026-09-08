@@ -15,6 +15,8 @@ interface IncomePanelProps {
   competencia: string;
   incomes: IncomeEntry[];
   onRefresh: () => void;
+  /** Comissão adicional se as parcelas pendentes deste mês fossem recebidas — não é dinheiro confirmado. */
+  commissionForecast?: number;
 }
 
 const statusStyle: Record<IncomeStatus, { variant: "success" | "warning" | "secondary"; label: string }> = {
@@ -31,7 +33,7 @@ const categoryColor: Record<string, string> = {
   "Outro":      "text-zinc-400",
 };
 
-export function IncomePanel({ competencia, incomes, onRefresh }: IncomePanelProps) {
+export function IncomePanel({ competencia, incomes, onRefresh, commissionForecast = 0 }: IncomePanelProps) {
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<IncomeEntry | null>(null);
 
@@ -215,6 +217,12 @@ export function IncomePanel({ competencia, incomes, onRefresh }: IncomePanelProp
                     ) : entry.due_description ? (
                       <p className="text-[10px] text-zinc-600 font-mono">{entry.due_description}</p>
                     ) : null}
+
+                    {entry.is_commission && commissionForecast > 0 && (
+                      <p className="mt-0.5 text-[10px] text-cyan-500/80 font-mono" title="Comissão adicional se as parcelas pendentes deste mês forem recebidas — ainda não é dinheiro confirmado">
+                        + {formatCurrency(commissionForecast)} previstos (parcelas pendentes)
+                      </p>
+                    )}
 
                     {/* Observação do empréstimo */}
                     {isLoanEntry && loan?.description && (

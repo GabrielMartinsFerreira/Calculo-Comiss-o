@@ -8,8 +8,13 @@ import type { OrderInstallmentInsert } from "./types";
  * cronograma quando o sinal é > 0 (o CHECK do banco exige amount > 0 em
  * order_installments; sinal de R$0 não é um evento de caixa real, então
  * simplesmente não gera parcela 0). As parcelas 1..N são o restante,
- * divididas em partes iguais (a última absorve o resto do arredondamento),
  * vencendo em meses consecutivos a partir do mês seguinte à venda.
+ *
+ * Por padrão divide o restante em partes iguais (a última absorve o resto
+ * do arredondamento). `customAmounts`, quando informado, sobrescreve o
+ * valor de cada parcela 1..N (nem todo projeto é dividido igualmente) —
+ * o total não precisa necessariamente bater com `orderValue - downPayment`;
+ * quem decide é o usuário, cada parcela é um evento independente.
  *
  * Puro — não toca o Supabase. `serviceOrderId` só é necessário porque
  * o insert de `order_installments` exige a FK; chame depois de criar a OS.
@@ -19,7 +24,8 @@ export function buildInstallmentSchedule(
   orderValue: number,
   downPayment: number,
   numInstallments: number,
-  orderDate: string
+  orderDate: string,
+  customAmounts?: number[]
 ): OrderInstallmentInsert[] {
   const schedule: OrderInstallmentInsert[] = [];
 
@@ -36,12 +42,13 @@ export function buildInstallmentSchedule(
   }
 
   const remaining = Math.round((orderValue - downPayment) * 100) / 100;
-  if (numInstallments > 0 && remaining > 0) {
+  if (numInstallments > 0 && (remaining > 0 || customAmounts)) {
     const base = Math.floor((remaining / numInstallments) * 100) / 100;
     let allocated = 0;
     for (let i = 1; i <= numInstallments; i++) {
       const isLast = i === numInstallments;
-      const amount = isLast ? Math.round((remaining - allocated) * 100) / 100 : base;
+      const custom = customAmounts?.[i - 1];
+      const amount = custom ?? (isLast ? Math.round((remaining - allocated) * 100) / 100 : base);
       allocated += amount;
       const dueDate = addMonths(parseISO(orderDate), i);
       schedule.push({
@@ -64,8 +71,25 @@ export function previewInstallmentSchedule(
   orderValue: number,
   downPayment: number,
   numInstallments: number,
-  orderDate: string
+  orderDate: string,
+  customAmounts?: number[]
 ): { number: number; amount: number; dueDate: string }[] {
-  return buildInstallmentSchedule("preview", orderValue, downPayment, numInstallments, orderDate)
+  return buildInstallmentSchedule("preview", orderValue, downPayment, numInstallments, orderDate, customAmounts)
     .map((i) => ({ number: i.installment_number, amount: i.amount, dueDate: i.due_date }));
+}
+
+/** Divisão automática padrão (igual, última absorve arredondamento) — usada para pré-popular os campos editáveis. */
+export function evenSplit(orderValue: number, downPayment: number, numInstallments: number): number[] {
+  const remaining = Math.round((orderValue - downPayment) * 100) / 100;
+  if (numInstallments <= 0 || remaining <= 0) return [];
+  const base = Math.floor((remaining / numInstallments) * 100) / 100;
+  const amounts: number[] = [];
+  let allocated = 0;
+  for (let i = 1; i <= numInstallments; i++) {
+    const isLast = i === numInstallments;
+    const amount = isLast ? Math.round((remaining - allocated) * 100) / 100 : base;
+    allocated += amount;
+    amounts.push(amount);
+  }
+  return amounts;
 }

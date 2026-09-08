@@ -19,7 +19,9 @@ import {
   upsertBudgetSettings, initializeMonth, syncCommission,
   getFinanceCompetencias, getCreditCards, getBudgetCategories,
 } from "@/lib/finance-db";
+import { getMonthlyPendingInstallmentsTotal, getMonthlyPaidTotal } from "@/lib/supabase";
 import { computeFinanceSummary, computeCardInvoices, computeBudgetEnvelopes } from "@/lib/finance";
+import { calculateCommission } from "@/lib/commission";
 import { useModulePrefs } from "@/components/layout/ModulePrefsContext";
 import { FEATURE_AUTO_COMMISSION } from "@/lib/modules";
 import { getCurrentCompetencia, formatMonthYear } from "@/lib/utils";
@@ -40,6 +42,8 @@ export default function FinancasPage() {
   const [envelopeModalOpen, setEnvelopeModalOpen] = useState(false);
   const [ofxOpen, setOfxOpen] = useState(false);
   const [limitInput, setLimitInput] = useState("");
+  const [pendingInstallments, setPendingInstallments] = useState(0);
+  const [paidTotal, setPaidTotal] = useState(0);
 
   const { isFeatureOn, ready: prefsReady } = useModulePrefs();
   const autoCommission = isFeatureOn(FEATURE_AUTO_COMMISSION, true);
@@ -50,13 +54,15 @@ export default function FinancasPage() {
       // Otimização: syncCommission roda EM PARALELO com as buscas independentes.
       // getIncomes vem logo depois pois precisa refletir a comissão já sincronizada.
       // Só sincroniza se a "Comissão automática" estiver ligada (Configurações).
-      const [, comps, exp, bdg, cards, cats] = await Promise.all([
+      const [, comps, exp, bdg, cards, cats, pending, paid] = await Promise.all([
         autoCommission ? syncCommission(competencia).catch(() => {}) : Promise.resolve(),
         getFinanceCompetencias(),
         getExpenses(competencia),
         getBudgetSettings(competencia),
         getCreditCards().catch(() => []),
         getBudgetCategories(competencia).catch(() => []),
+        getMonthlyPendingInstallmentsTotal(competencia).catch(() => 0),
+        getMonthlyPaidTotal(competencia).catch(() => 0),
       ]);
       const inc = await getIncomes(competencia);
       const allComps = comps.includes(competencia) ? comps : [competencia, ...comps];
@@ -66,6 +72,8 @@ export default function FinancasPage() {
       setBudget(bdg);
       setCreditCards(cards);
       setBudgetCategories(cats);
+      setPendingInstallments(pending);
+      setPaidTotal(paid);
       setLimitInput(bdg?.variable_expense_limit?.toString() ?? "");
     } finally {
       setLoading(false);
@@ -107,6 +115,11 @@ export default function FinancasPage() {
   const summary = computeFinanceSummary(incomes, expenses);
   const cardInvoices = computeCardInvoices(creditCards, expenses, competencia);
   const envelopes = computeBudgetEnvelopes(budgetCategories, expenses);
+  // "E se essas parcelas pendentes chegassem a ser pagas este mês?" — não
+  // altera a Comissão do Mês real (essa continua só com o que já foi pago).
+  const commissionForecast = pendingInstallments > 0
+    ? calculateCommission(paidTotal + pendingInstallments) - calculateCommission(paidTotal)
+    : 0;
   const isEmpty = incomes.length === 0 && expenses.length === 0;
 
   return (
@@ -173,7 +186,7 @@ export default function FinancasPage() {
             <>
               <HealthDashboard summary={summary} variableExpenseLimit={budget?.variable_expense_limit ?? null} />
               <div className="grid gap-5 lg:grid-cols-2">
-                <IncomePanel competencia={competencia} incomes={incomes} onRefresh={load} />
+                <IncomePanel competencia={competencia} incomes={incomes} onRefresh={load} commissionForecast={commissionForecast} />
                 <ExpensePanel competencia={competencia} expenses={expenses} onRefresh={load} />
               </div>
             </>

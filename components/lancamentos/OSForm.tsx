@@ -6,9 +6,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { RotateCcw } from "lucide-react";
 import { createOrder, updateOrder } from "@/lib/supabase";
 import { getCompetencia, formatCurrency, formatDate } from "@/lib/utils";
-import { previewInstallmentSchedule } from "@/lib/installments";
+import { previewInstallmentSchedule, evenSplit } from "@/lib/installments";
 import { useModulePrefs } from "@/components/layout/ModulePrefsContext";
 import { FEATURE_DEFAULT_PARCELADO } from "@/lib/modules";
 import { toast } from "@/lib/use-toast";
@@ -37,6 +38,13 @@ export function OSForm({ open, onOpenChange, order, onSuccess }: OSFormProps) {
   const { isFeatureOn } = useModulePrefs();
   const [form, setForm] = useState(() => (order ? fromOrder(order) : baseEmptyForm));
   const [loading, setLoading] = useState(false);
+  // Valor de cada parcela 1..N, editável — nem todo projeto é dividido
+  // igualmente. Populado com a divisão automática e redistribuído sob demanda.
+  const [customAmounts, setCustomAmounts] = useState<string[]>([]);
+  // false = ainda mostrando a divisão automática (recalcula sozinha se
+  // total/sinal/nº de parcelas mudarem); true = usuário editou algum valor
+  // à mão (para de recalcular por conta própria, só via "Redistribuir").
+  const [amountsTouched, setAmountsTouched] = useState(false);
   const isEditing = !!order;
   // Trava o tipo (e a estrutura financeira) de uma OS parcelada já existente —
   // pode já ter parcela paga. Gerencie as parcelas pela tabela de Lançamentos.
@@ -69,6 +77,8 @@ export function OSForm({ open, onOpenChange, order, onSuccess }: OSFormProps) {
             payment_type: isFeatureOn(FEATURE_DEFAULT_PARCELADO, false) ? "parcelado" : "avista",
           }
     );
+    setCustomAmounts([]);
+    setAmountsTouched(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- isFeatureOn muda de identidade a cada render; só nos importa o valor no momento em que o diálogo abre
   }, [open, order?.id]);
 
@@ -80,6 +90,33 @@ export function OSForm({ open, onOpenChange, order, onSuccess }: OSFormProps) {
   const orderValueNum = parseFloat(form.order_value.replace(",", "."));
   const downPaymentNum = parseFloat((form.down_payment || "0").replace(",", "."));
   const installmentCountNum = parseInt(form.installment_count || "0", 10);
+  const remainingExpected = !isNaN(orderValueNum) && !isNaN(downPaymentNum)
+    ? Math.round((orderValueNum - downPaymentNum) * 100) / 100 : 0;
+
+  // Enquanto o usuário não editar nenhuma parcela à mão, o preview
+  // acompanha automaticamente total/sinal/nº de parcelas (divisão igual).
+  // Após a 1ª edição manual, para de recalcular sozinho — só via "Redistribuir".
+  useEffect(() => {
+    if (!isParcelado || isLockedParceled || amountsTouched) return;
+    const count = isNaN(installmentCountNum) ? 0 : Math.max(0, installmentCountNum);
+    const defaults = evenSplit(isNaN(orderValueNum) ? 0 : orderValueNum, isNaN(downPaymentNum) ? 0 : downPaymentNum, count);
+    setCustomAmounts(defaults.map((v) => v.toString()));
+  }, [installmentCountNum, orderValueNum, downPaymentNum, isParcelado, isLockedParceled, amountsTouched]);
+
+  function editAmount(index: number, value: string) {
+    setAmountsTouched(true);
+    setCustomAmounts((prev) => prev.map((v, i) => (i === index ? value : v)));
+  }
+
+  function redistribute() {
+    const defaults = evenSplit(orderValueNum || 0, downPaymentNum || 0, installmentCountNum || 0);
+    setCustomAmounts(defaults.map((v) => v.toString()));
+    setAmountsTouched(false);
+  }
+
+  const customAmountsNum = customAmounts.map((v) => parseFloat((v || "0").replace(",", ".")));
+  const customSum = Math.round(customAmountsNum.reduce((s, v) => s + (isNaN(v) ? 0 : v), 0) * 100) / 100;
+  const sumMismatch = isParcelado && !isLockedParceled && installmentCountNum > 0 && Math.abs(customSum - remainingExpected) > 0.01;
 
   // Preview do cronograma — ajuda a conferir antes de salvar. Só para OS novas.
   const preview = useMemo(() => {
@@ -88,12 +125,15 @@ export function OSForm({ open, onOpenChange, order, onSuccess }: OSFormProps) {
     if (isNaN(downPaymentNum) || downPaymentNum < 0 || downPaymentNum > orderValueNum) return null;
     if (isNaN(installmentCountNum) || installmentCountNum < 0) return null;
     if (!form.order_date) return null;
+    const custom = customAmountsNum.every((v) => !isNaN(v) && v > 0) && customAmountsNum.length === installmentCountNum
+      ? customAmountsNum : undefined;
     try {
-      return previewInstallmentSchedule(orderValueNum, downPaymentNum, installmentCountNum, form.order_date);
+      return previewInstallmentSchedule(orderValueNum, downPaymentNum, installmentCountNum, form.order_date, custom);
     } catch {
       return null;
     }
-  }, [isParcelado, isLockedParceled, orderValueNum, downPaymentNum, installmentCountNum, form.order_date]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- customAmountsNum é recalculado a cada render a partir de customAmounts
+  }, [isParcelado, isLockedParceled, orderValueNum, downPaymentNum, installmentCountNum, form.order_date, customAmounts]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -116,6 +156,10 @@ export function OSForm({ open, onOpenChange, order, onSuccess }: OSFormProps) {
         toast({ title: "Número de parcelas inválido", description: "Informe ao menos 1 parcela para o restante.", variant: "destructive" });
         return;
       }
+      if (customAmountsNum.some((v) => isNaN(v) || v <= 0)) {
+        toast({ title: "Valor de parcela inválido", description: "Toda parcela precisa de um valor maior que zero.", variant: "destructive" });
+        return;
+      }
     }
     setLoading(true);
     try {
@@ -134,7 +178,7 @@ export function OSForm({ open, onOpenChange, order, onSuccess }: OSFormProps) {
         await updateOrder(order.id, payload);
         toast({ title: "OS atualizada!", variant: "success" });
       } else {
-        await createOrder(payload, isParcelado ? installmentCountNum : 0);
+        await createOrder(payload, isParcelado ? installmentCountNum : 0, isParcelado ? customAmountsNum : undefined);
         toast({ title: "OS cadastrada!", variant: "success" });
         setForm(baseEmptyForm);
       }
@@ -254,17 +298,49 @@ export function OSForm({ open, onOpenChange, order, onSuccess }: OSFormProps) {
               </div>
 
               {preview && (
-                <div className="rounded-lg border border-zinc-800/60 bg-zinc-900/40 p-3 space-y-1.5">
-                  <p className="text-[11px] font-mono text-cyan-500/70 uppercase tracking-widest">// cronograma</p>
+                <div className="rounded-lg border border-zinc-800/60 bg-zinc-900/40 p-3 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <p className="text-[11px] font-mono text-cyan-500/70 uppercase tracking-widest">// cronograma</p>
+                    <button
+                      type="button"
+                      onClick={redistribute}
+                      className="flex items-center gap-1 text-[10px] text-zinc-500 hover:text-cyan-400 transition-colors"
+                      title="Redistribuir o restante em partes iguais"
+                    >
+                      <RotateCcw className="h-2.5 w-2.5" /> Redistribuir igualmente
+                    </button>
+                  </div>
+
                   {preview.map((p) => (
-                    <div key={p.number} className="flex items-center justify-between text-xs">
-                      <span className="text-zinc-400">
+                    <div key={p.number} className="flex items-center justify-between gap-2 text-xs">
+                      <span className="text-zinc-400 shrink-0">
                         {p.number === 0 ? "Sinal (recebido agora)" : `Parcela ${p.number}/${installmentCountNum}`}
-                        <span className="text-zinc-600 ml-1.5 font-mono">{formatDate(p.dueDate)}</span>
+                        <span className="text-zinc-600 ml-1.5 font-mono hidden sm:inline">{formatDate(p.dueDate)}</span>
                       </span>
-                      <span className="font-mono text-zinc-200">{formatCurrency(p.amount)}</span>
+                      {p.number === 0 ? (
+                        <span className="font-mono text-zinc-200">{formatCurrency(p.amount)}</span>
+                      ) : (
+                        <div className="flex items-center gap-1">
+                          <span className="text-zinc-600 font-mono">R$</span>
+                          <Input
+                            value={customAmounts[p.number - 1] ?? ""}
+                            onChange={(e) => editAmount(p.number - 1, e.target.value)}
+                            className="h-7 w-24 text-right font-mono text-xs px-2"
+                          />
+                        </div>
+                      )}
                     </div>
                   ))}
+
+                  <div className={`flex items-center justify-between text-[10px] pt-1.5 border-t border-zinc-800/50 ${sumMismatch ? "text-amber-400" : "text-zinc-600"}`}>
+                    <span>Soma das parcelas: <span className="font-mono">{formatCurrency(customSum)}</span></span>
+                    <span>Restante esperado: <span className="font-mono">{formatCurrency(remainingExpected)}</span></span>
+                  </div>
+                  {sumMismatch && (
+                    <p className="text-[10px] text-amber-400">
+                      A soma não bate com o restante (valor total − sinal) — tudo bem se foi negociado assim, cada parcela é independente.
+                    </p>
+                  )}
                   <p className="text-[10px] text-zinc-600 pt-1 border-t border-zinc-800/50">
                     Sua comissão é calculada por parcela, na taxa vigente do mês em que ela é paga — ver "Gerenciar Parcelas" após salvar.
                   </p>

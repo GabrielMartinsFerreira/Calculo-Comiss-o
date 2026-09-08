@@ -513,13 +513,23 @@ export async function syncRecurringServicesToMonth(competencia: string): Promise
   return toInsert.length;
 }
 
+/**
+ * Meses com atividade financeira: income/expense entries + meses com OS
+ * vendida ou parcela vencendo (mesmo sem nenhum lançamento manual ainda).
+ * Sem isso, um mês só ganhava a "Comissão do Mês" DEPOIS que alguém abria
+ * Finanças nele pelo menos uma vez — parcelas futuras de uma OS parcelada
+ * ficavam invisíveis até o mês virar "atual".
+ */
 export async function getFinanceCompetencias(): Promise<string[]> {
-  const [{ data: inc }, { data: exp }] = await Promise.all([
-    supabase.from("income_entries").select("competencia").order("competencia", { ascending: false }),
-    supabase.from("expense_entries").select("competencia").order("competencia", { ascending: false }),
+  const [{ data: inc }, { data: exp }, orders, installments] = await Promise.all([
+    supabase.from("income_entries").select("competencia"),
+    supabase.from("expense_entries").select("competencia"),
+    supabase.from("service_orders").select("competencia"),
+    supabase.from("order_installments").select("competencia"),
   ]);
   const seen = new Set<string>();
-  [...(inc ?? []), ...(exp ?? [])].forEach(r => seen.add(r.competencia));
+  [...(inc ?? []), ...(exp ?? []), ...(orders.data ?? []), ...(installments.data ?? [])]
+    .forEach(r => seen.add(r.competencia));
   return [...seen].sort((a, b) => b.localeCompare(a));
 }
 

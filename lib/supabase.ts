@@ -95,10 +95,15 @@ export async function getOrders(competencia?: string): Promise<ServiceOrder[]> {
 /**
  * Cria a OS. Quando `payment_type = "parcelado"`, gera automaticamente o
  * cronograma de parcelas em `order_installments` (parcela 0 = sinal, já
- * paga; 1..N = restante, dividido igual). `installmentCount` é ignorado
- * para OS à vista.
+ * paga; 1..N = restante). `installmentCount` é ignorado para OS à vista.
+ * `customAmounts`, quando informado, sobrescreve a divisão igual — cada
+ * projeto pode ter sido negociado de um jeito diferente.
  */
-export async function createOrder(order: ServiceOrderInsert, installmentCount = 0): Promise<ServiceOrder> {
+export async function createOrder(
+  order: ServiceOrderInsert,
+  installmentCount = 0,
+  customAmounts?: number[]
+): Promise<ServiceOrder> {
   const validated = parseOrThrow(ServiceOrderInsertSchema, order);
   const { data, error } = await supabase
     .from("service_orders")
@@ -109,7 +114,7 @@ export async function createOrder(order: ServiceOrderInsert, installmentCount = 
 
   if (validated.payment_type === "parcelado") {
     const schedule = buildInstallmentSchedule(
-      data.id, validated.order_value, validated.down_payment ?? 0, installmentCount, validated.order_date
+      data.id, validated.order_value, validated.down_payment ?? 0, installmentCount, validated.order_date, customAmounts
     ).map((i) => parseOrThrow(OrderInstallmentInsertSchema, i));
     const { error: instErr } = await supabase.from("order_installments").insert(schedule);
     if (instErr) throw instErr;
@@ -205,6 +210,23 @@ export async function unpayInstallment(id: string, serviceOrderId: string): Prom
 // (mês de vencimento) seja a informada — é isso que alimenta a faixa de
 // comissão (lib/commission.ts) de forma consistente em todo o app
 // (Dashboard, Lançamentos, Relatórios e a sincronização em Finanças).
+
+/**
+ * Soma das parcelas AINDA PENDENTES com vencimento neste mês (de qualquer
+ * OS parcelada). Usado só para mostrar a comissão PREVISTA em Finanças —
+ * "quanto eu ganharia se essas parcelas chegassem a ser pagas este mês" —
+ * sem alterar a "Comissão do Mês" real, que continua baseada só no que
+ * já foi efetivamente pago (mesma regra do método à vista).
+ */
+export async function getMonthlyPendingInstallmentsTotal(competencia: string): Promise<number> {
+  const { data, error } = await supabase
+    .from("order_installments")
+    .select("amount")
+    .eq("competencia", competencia)
+    .eq("status", "Pendente");
+  if (error) throw error;
+  return (data ?? []).reduce((s, p) => s + p.amount, 0);
+}
 
 export async function getMonthlyPaidTotal(competencia: string): Promise<number> {
   const [avista, installments] = await Promise.all([
