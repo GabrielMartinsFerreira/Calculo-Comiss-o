@@ -40,7 +40,12 @@ export function RecentOrders({ orders }: RecentOrdersProps) {
                 className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800/60 bg-zinc-900/30 px-3 py-2.5 transition-all duration-200 hover:border-zinc-700 hover:bg-zinc-800/40"
               >
                 <div className="min-w-0">
-                  <p className="truncate text-xs font-semibold font-mono text-zinc-200">{order.os_number}</p>
+                  <p className="flex items-center gap-1.5 truncate text-xs font-semibold font-mono text-zinc-200">
+                    {order.os_number}
+                    {order.payment_type === "parcelado" && (
+                      <span className="rounded border border-purple-500/30 bg-purple-500/10 px-1 py-0.5 text-[9px] font-medium text-purple-400 font-sans">Parc.</span>
+                    )}
+                  </p>
                   <p className="truncate text-[11px] text-zinc-600">{order.client_name} · {formatDate(order.order_date)}</p>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">

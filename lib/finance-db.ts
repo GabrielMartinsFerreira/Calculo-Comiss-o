@@ -1,4 +1,4 @@
-import { supabase } from "./supabase";
+import { supabase, getMonthlyPaidTotal } from "./supabase";
 import { calculateCommission } from "./commission";
 import { addMonths, format, parseISO, startOfMonth } from "date-fns";
 import type {
@@ -194,13 +194,10 @@ export async function deleteCreditCard(id: string): Promise<void> {
 // ── Commission integration ───────────────────────────────────
 
 export async function fetchCommissionForMonth(competencia: string): Promise<number> {
-  const { data, error } = await supabase
-    .from("service_orders")
-    .select("order_value")
-    .eq("competencia", competencia)
-    .eq("status", "Pago");
-  if (error) throw error;
-  const totalPago = (data ?? []).reduce((s, o) => s + o.order_value, 0);
+  // Mesmo total usado em Dashboard/Lançamentos/Relatórios (lib/supabase.ts) —
+  // OS à vista pagas + parcelas pagas com vencimento neste mês. Garante que
+  // a "Comissão do Mês" em Finanças bata com o que as outras páginas mostram.
+  const totalPago = await getMonthlyPaidTotal(competencia);
   return calculateCommission(totalPago);
 }
 

@@ -82,8 +82,9 @@ A função `set_user_id()` (SECURITY DEFINER) preenche `user_id = auth.uid()` au
 10. `010_force_service_orders_isolation.sql` — apaga **todas** as políticas de `service_orders` (qualquer nome) e recria só `user_own` — a 009 não pegou uma política permissiva remanescente
 11. `011_user_preferences.sql` — tabela `user_preferences` (JSONB) para flags de comportamento por conta (RLS `user_own`)
 12. `012_recurring_services.sql` — tabela `recurring_services` (assinaturas pessoais: Netflix, Spotify, etc.) + coluna `expense_entries.recurring_service_id` (FK) — RLS `user_own`
-13. Criar conta em Authentication → Users
-14. Executar os UPDATE comentados em `004_auth_rls.sql` para migrar dados existentes para o `user_id`
+13. `013_installment_commission.sql` — `service_orders.payment_type`/`down_payment` + tabela `order_installments` (comissão parcelada) — RLS `user_own`
+14. Criar conta em Authentication → Users
+15. Executar os UPDATE comentados em `004_auth_rls.sql` para migrar dados existentes para o `user_id`
 
 > ⚠️ **Lição (009):** RLS pode ficar **desativado** numa tabela mesmo com a política `user_own` existindo — a política só vale se `relrowsecurity = true`. Verifique com:
 > `SELECT relname, relrowsecurity FROM pg_class WHERE relname = 'service_orders';`
@@ -331,7 +332,9 @@ Acesse: http://localhost:3000
 | `order_date` | date | NOT NULL | Data da OS |
 | `order_value` | numeric(12,2) | NOT NULL, CHECK > 0 | Valor do pedido em R$ |
 | `payment_method` | text | CHECK IN ('Pix','Boleto','Cartão') | Método de pagamento |
-| `status` | text | DEFAULT 'Pendente', CHECK IN (...) | 'Pendente' ou 'Pago' |
+| `status` | text | DEFAULT 'Pendente', CHECK IN (...) | 'Pendente' ou 'Pago' — para `payment_type='parcelado'`, é derivado (todas as parcelas pagas) |
+| `payment_type` | text | DEFAULT 'avista', CHECK IN ('avista','parcelado') | Método de comissão desta OS (Migração 013) |
+| `down_payment` | numeric(12,2) | CHECK >= 0, nullable | Sinal recebido no ato — só relevante quando `payment_type='parcelado'` |
 | `competencia` | date | NOT NULL | Primeiro dia do mês de competência |
 | `user_id` | uuid | REFERENCES auth.users | Preenchido automaticamente pelo trigger |
 | `created_at` | timestamptz | DEFAULT now() | Data de criação |
@@ -340,6 +343,24 @@ Acesse: http://localhost:3000
 **Índices:** `competencia DESC`, `status`, `os_number`
 
 **View `monthly_summary`:** agrega por competência — total de OS, totais financeiros e comissão calculada.
+
+---
+
+### Tabela: `order_installments` (Migração 013 — Comissão Parcelada)
+
+| Coluna | Tipo | Descrição |
+|--------|------|-----------|
+| `id` | uuid PK | Identificador |
+| `service_order_id` | uuid NOT NULL | FK `service_orders` (ON DELETE CASCADE) |
+| `installment_number` | integer | 0 = sinal (down_payment, sempre `'Pago'`); 1..N = parcelas restantes |
+| `amount` | numeric(12,2) | Valor desta parcela |
+| `due_date` | date | Vencimento |
+| `competencia` | date | Primeiro dia do mês de `due_date` — fixo na criação, é o que conta para a faixa de comissão daquele mês |
+| `status` | text | 'Pendente' \| 'Pago' |
+| `paid_at` | timestamptz | Quando foi marcada como paga |
+| `user_id` | uuid | Preenchido pelo trigger RLS |
+
+UNIQUE `(service_order_id, installment_number)`. Ver seção "Comissão Parcelada" acima para a lógica completa.
 
 ---
 
@@ -554,6 +575,53 @@ Replica a lógica: `IF(total<=50000, total*1.5%, IF(total<=70000, total*2%, tota
 
 A comissão "prevista" considera todas as OS. A "real" considera apenas as `status='Pago'`.
 
+### Comissão Parcelada (2º método — Migração 013)
+
+A empresa passou a ter dois métodos de comissionamento, convivendo lado a lado por OS
+(`service_orders.payment_type`, escolhido no cadastro — **não** é uma migração/troca única):
+
+| Método | `payment_type` | Comportamento |
+|--------|-----------------|---------------|
+| Atual (à vista) | `'avista'` | **Inalterado.** Comissão sobre o `order_value` inteiro quando `status='Pago'`. |
+| Novo (parcelado) | `'parcelado'` | `order_value` = valor total da venda. `down_payment` (sinal) é recebido no ato. O restante vira parcelas em `order_installments` (tabela nova), cada uma com seu próprio vencimento/competência e status. |
+
+**A regra de faixa (1,5% / 2% / 2,5% — `lib/commission.ts`) não muda.** A única mudança é o
+que compõe o "total pago do mês" que alimenta essa faixa: agora soma OS à vista pagas na
+competência **+** parcelas (de qualquer OS parcelada, vendida em qualquer mês) cuja
+**competência da parcela** (mês de vencimento, fixado na criação — mesmo padrão de
+`service_orders.competencia`) seja a informada. Isso é o que faz cada parcela render sua
+fatia de comissão no mês em que é efetivamente recebida, na taxa vigente daquele mês —
+exatamente como pedido: "recebo 1,5% em cima de cada parcela de R$2.500".
+
+- `lib/installments.ts` — `buildInstallmentSchedule()` (puro): gera a "parcela 0" (sinal,
+  já `'Pago'` na data da venda) + N parcelas iguais (última absorve o arredondamento),
+  vencendo em meses consecutivos a partir do mês seguinte à venda. `previewInstallmentSchedule()`
+  é a mesma lógica sem persistir, usada no formulário antes de salvar.
+- `lib/supabase.ts` — `createOrder(order, installmentCount)` cria a OS e, se `parcelado`,
+  o cronograma completo. `getOrderInstallments`, `payInstallment`/`unpayInstallment` (marcam
+  parcela individual; a parcela 0/sinal é fixa, não pode ser desmarcada).
+  `getMonthlyPaidTotal`/`getMonthlyExpectedTotal` — os totais consolidados (à vista + parcelas)
+  usados por **todo o app** (Dashboard, Lançamentos, Relatórios) para consistência; `fetchCommissionForMonth`
+  (`lib/finance-db.ts`) reusa `getMonthlyPaidTotal` para a "Comissão do Mês" em Finanças bater
+  com as outras páginas.
+- `service_orders.status` é mantido em sincronia para OS parceladas (`syncOrderStatus`,
+  interno): `'Pago'` só quando **todas** as parcelas (incl. o sinal) estiverem pagas;
+  `'Pendente'` enquanto restar alguma. Os contadores "OS Pendentes/Pagas" continuam contando
+  OS pela competência de **venda** (`order_date`), inalterados.
+- `components/lancamentos/InstallmentsModal.tsx` — gestão das parcelas de uma OS: mostra
+  vencimento, valor e a **comissão estimada por parcela** (valor × taxa vigente do mês de
+  vencimento — recalculada ao abrir, muda se mais vendas entrarem naquele mês). Acessado
+  pelo ícone de camadas (roxo) na tabela de Lançamentos, no lugar do ✓ de confirmar pagamento.
+- `OSForm.tsx`: toggle À Vista/Parcelado por OS (não é exclusivo — cada venda escolhe o seu).
+  Uma vez criada como parcelada, a estrutura financeira (valor, sinal, nº de parcelas) fica
+  travada na edição — evita inconsistência com parcelas já pagas; gerencie pelo `InstallmentsModal`.
+- Preferência `FEATURE_DEFAULT_PARCELADO` (`lib/modules.ts`, Configurações → Comportamento):
+  só define o que vem pré-selecionado na Nova OS — o campo continua sempre editável por OS.
+
+**Importante:** `getCompetencias()` agora soma competências de `service_orders` **e** de
+`order_installments` — um mês pode ter só parcela vencendo (OS vendida em mês anterior) e
+ainda assim precisa aparecer nos seletores de mês e nos Relatórios.
+
 ---
 
 ## Estrutura de Arquivos
@@ -585,8 +653,9 @@ A comissão "prevista" considera todas as OS. A "real" considera apenas as `stat
 │   │   ├── MetaProgress.tsx          # Barra de progresso das faixas de comissão
 │   │   └── RecentOrders.tsx          # Últimas 5 OS do mês
 │   ├── lancamentos/
-│   │   ├── OSForm.tsx                # Modal de criação/edição de OS
-│   │   └── OSTable.tsx               # Cards (mobile) + tabela (desktop), busca, sort, paginação
+│   │   ├── OSForm.tsx                # Modal de criação/edição de OS — toggle À Vista/Parcelado
+│   │   ├── OSTable.tsx               # Cards (mobile) + tabela (desktop), busca, sort, paginação
+│   │   └── InstallmentsModal.tsx     # Gestão de parcelas (comissão parcelada) — marcar paga, comissão por parcela
 │   ├── relatorios/
 │   │   ├── MonthlyChart.tsx          # Gráfico de barras Recharts
 │   │   └── MonthlyHistory.tsx        # Histórico por mês em cards
@@ -614,10 +683,13 @@ A comissão "prevista" considera todas as OS. A "real" considera apenas as `stat
 │   │                                 # + CreditCard, CardInvoice, BudgetCategory, BudgetEnvelope
 │   │                                 # + RecurringService, RecurringServiceInsert (migração 012)
 │   │                                 # + computeFinanceSummary(), computeCardInvoices(), computeBudgetEnvelopes()
-│   ├── commission.ts                 # COMMISSION_BRACKETS + calculateCommission()
+│   ├── commission.ts                 # COMMISSION_BRACKETS + calculateCommission() + getCommissionRate()
+│   ├── installments.ts               # buildInstallmentSchedule()/previewInstallmentSchedule() — puro (comissão parcelada)
 │   ├── supabase.ts                   # createBrowserClient + signIn, signOut, getUser
 │   │                                 # + getOrders, createOrder, updateOrder, deleteOrder
 │   │                                 # + confirmPayment, getCompetencias, getMonthlyStats
+│   │                                 # + getOrderInstallments, payInstallment, unpayInstallment
+│   │                                 # + getMonthlyPaidTotal, getMonthlyExpectedTotal (comissão parcelada)
 │   ├── supabase-server.ts            # createSupabaseServer() — uso em Server Components
 │   ├── finance-db.ts                 # CRUD: getIncomes, createIncome, updateIncome, deleteIncome
 │   │                                 # + getExpenses, createExpense, updateExpense, deleteExpense
@@ -650,7 +722,9 @@ A comissão "prevista" considera todas as OS. A "real" considera apenas as `stat
     ├── 008_security_invoker_views.sql # views com security_invoker (respeitam RLS)
     ├── 009_fix_service_orders_rls.sql # reativa RLS em service_orders + índices (user_id, competencia)
     ├── 010_force_service_orders_isolation.sql # drop dinâmico de todas as policies + recria user_own
-    └── 011_user_preferences.sql       # tabela user_preferences (JSONB) — flags por conta
+    ├── 011_user_preferences.sql       # tabela user_preferences (JSONB) — flags por conta
+    ├── 012_recurring_services.sql     # tabela recurring_services + expense_entries.recurring_service_id
+    └── 013_installment_commission.sql # service_orders.payment_type/down_payment + tabela order_installments
 ```
 
 ---

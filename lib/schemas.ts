@@ -34,9 +34,37 @@ export const ServiceOrderInsertSchema = z.object({
   order_value: moneyPositive,
   payment_method: z.enum(["Pix", "Boleto", "Cartão"]),
   status: z.enum(["Pendente", "Pago"]),
+  payment_type: z.enum(["avista", "parcelado"]),
+  down_payment: money.nullable(),
   competencia: dateStr,
+}).superRefine((v, ctx) => {
+  if (v.payment_type === "parcelado" && (v.down_payment ?? 0) > v.order_value) {
+    ctx.addIssue({ code: "custom", path: ["down_payment"], message: "O sinal não pode ser maior que o valor total" });
+  }
 });
-export const ServiceOrderUpdateSchema = ServiceOrderInsertSchema.partial();
+export const ServiceOrderUpdateSchema = z.object({
+  os_number: shortText(50),
+  client_name: shortText(200),
+  order_date: dateStr,
+  order_value: moneyPositive,
+  payment_method: z.enum(["Pix", "Boleto", "Cartão"]),
+  status: z.enum(["Pendente", "Pago"]),
+  payment_type: z.enum(["avista", "parcelado"]),
+  down_payment: money.nullable(),
+  competencia: dateStr,
+}).partial();
+
+// ── Parcelas de OS (comissão parcelada) ───────────────────────
+
+export const OrderInstallmentInsertSchema = z.object({
+  service_order_id: z.string().uuid(),
+  installment_number: z.number().int().nonnegative(),
+  amount: moneyPositive,
+  due_date: dateStr,
+  competencia: dateStr,
+  status: z.enum(["Pendente", "Pago"]),
+  paid_at: z.string().nullable(),
+});
 
 // ── Receitas ──────────────────────────────────────────────────
 

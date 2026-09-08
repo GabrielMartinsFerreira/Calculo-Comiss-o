@@ -48,6 +48,14 @@ export interface FeatureDef {
 /** Comissão automática: lança/atualiza a "Comissão do Mês" nas receitas. */
 export const FEATURE_AUTO_COMMISSION = "auto_commission";
 
+/**
+ * Preferência do formulário "Nova OS": qual método vem pré-selecionado.
+ * Não restringe nada — o campo Tipo de Pagamento continua sempre editável
+ * por OS; isto só evita reselecionar toda vez para quem usa majoritariamente
+ * o parcelado.
+ */
+export const FEATURE_DEFAULT_PARCELADO = "default_parcelado";
+
 export const FEATURES: FeatureDef[] = [
   {
     key: FEATURE_AUTO_COMMISSION,
@@ -55,5 +63,12 @@ export const FEATURES: FeatureDef[] = [
     description:
       "Lança e atualiza a “Comissão do Mês” nas receitas a partir das OS pagas. Se desativar, a comissão existente permanece (e pode ser apagada) e não volta até reativar.",
     defaultOn: true,
+  },
+  {
+    key: FEATURE_DEFAULT_PARCELADO,
+    label: "Parcelado como padrão em novas OS",
+    description:
+      "A Nova OS já abre com \"Parcelado\" selecionado. Você pode sempre trocar para \"À Vista\" na hora de cadastrar — isto só muda o valor inicial do campo.",
+    defaultOn: false,
   },
 ];

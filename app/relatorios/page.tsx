@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { MonthlyChart } from "@/components/relatorios/MonthlyChart";
 import { MonthlyHistory } from "@/components/relatorios/MonthlyHistory";
-import { getCompetencias, getOrders } from "@/lib/supabase";
+import { getCompetencias, getMonthlyStats } from "@/lib/supabase";
 import { calculateCommission } from "@/lib/commission";
 import type { MonthSummary } from "@/lib/types";
 
@@ -17,18 +17,15 @@ export default function RelatoriosPage() {
         const comps = await getCompetencias();
         const results = await Promise.all(
           comps.map(async (competencia) => {
-            const orders = await getOrders(competencia);
-            const total_previsto = orders.reduce((s, o) => s + o.order_value, 0);
-            const paid = orders.filter((o) => o.status === "Pago");
-            const total_pago = paid.reduce((s, o) => s + o.order_value, 0);
+            const stats = await getMonthlyStats(competencia);
             return {
               competencia,
-              total_previsto,
-              total_pago,
-              comissao_prevista: calculateCommission(total_previsto),
-              comissao_real: calculateCommission(total_pago),
-              count_pendente: orders.filter((o) => o.status === "Pendente").length,
-              count_pago: paid.length,
+              total_previsto: stats.total_previsto,
+              total_pago: stats.total_pago,
+              comissao_prevista: calculateCommission(stats.total_previsto),
+              comissao_real: calculateCommission(stats.total_pago),
+              count_pendente: stats.count_pendente,
+              count_pago: stats.count_pago,
             } satisfies MonthSummary;
           })
         );

@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { OSForm } from "@/components/lancamentos/OSForm";
 import { OSTable } from "@/components/lancamentos/OSTable";
+import { InstallmentsModal } from "@/components/lancamentos/InstallmentsModal";
 import { getOrders, getCompetencias, getMonthlyStats } from "@/lib/supabase";
 import { getCurrentCompetencia, formatMonthYear, formatCurrency } from "@/lib/utils";
 import { calculateCommission } from "@/lib/commission";
@@ -19,6 +20,10 @@ export default function LancamentosPage() {
   const [loading, setLoading] = useState(true);
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<ServiceOrder | null>(null);
+  // Fica fora do ternário de loading abaixo de propósito: um recarregamento
+  // (ex.: marcar parcela como paga) unmontaria a OSTable e fecharia a modal
+  // se ela vivesse lá dentro — por isso o estado sobe pra página.
+  const [installmentsOrder, setInstallmentsOrder] = useState<ServiceOrder | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -97,7 +102,7 @@ export default function LancamentosPage() {
           </div>
         </div>
       ) : (
-        <OSTable orders={orders} onEdit={handleEdit} onRefresh={load} />
+        <OSTable orders={orders} onEdit={handleEdit} onRefresh={load} onManageInstallments={setInstallmentsOrder} />
       )}
 
       <OSForm
@@ -105,6 +110,13 @@ export default function LancamentosPage() {
         onOpenChange={(open) => { setFormOpen(open); if (!open) setEditing(null); }}
         order={editing}
         onSuccess={load}
+      />
+
+      <InstallmentsModal
+        open={!!installmentsOrder}
+        onOpenChange={(open) => { if (!open) setInstallmentsOrder(null); }}
+        order={installmentsOrder}
+        onChanged={load}
       />
     </div>
   );

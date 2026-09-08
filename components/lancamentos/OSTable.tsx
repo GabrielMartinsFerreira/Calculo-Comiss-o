@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { Pencil, Trash2, CheckCircle2, Search, ChevronUp, ChevronDown } from "lucide-react";
+import { Pencil, Trash2, CheckCircle2, Search, ChevronUp, ChevronDown, Layers } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -18,6 +18,7 @@ interface OSTableProps {
   orders: ServiceOrder[];
   onEdit: (order: ServiceOrder) => void;
   onRefresh: () => void;
+  onManageInstallments: (order: ServiceOrder) => void;
 }
 
 type SortKey = "order_date" | "os_number" | "client_name" | "order_value" | "status";
@@ -32,7 +33,7 @@ const colLabel: Record<SortKey, string> = {
   order_date: "Data", os_number: "OS", client_name: "Cliente", order_value: "Valor", status: "Status",
 };
 
-export function OSTable({ orders, onEdit, onRefresh }: OSTableProps) {
+export function OSTable({ orders, onEdit, onRefresh, onManageInstallments }: OSTableProps) {
   const [search, setSearch] = useState("");
   const [sortKey, setSortKey] = useState<SortKey>("order_date");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
@@ -103,7 +104,12 @@ export function OSTable({ orders, onEdit, onRefresh }: OSTableProps) {
               className="rounded-xl border border-zinc-800/50 bg-zinc-900/30 px-3 py-2.5 transition-all hover:border-zinc-700/60 hover:bg-zinc-800/30"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="font-mono text-xs font-semibold text-cyan-400">{order.os_number}</span>
+                <span className="flex items-center gap-1.5">
+                  <span className="font-mono text-xs font-semibold text-cyan-400">{order.os_number}</span>
+                  {order.payment_type === "parcelado" && (
+                    <span className="rounded border border-purple-500/30 bg-purple-500/10 px-1 py-0.5 text-[9px] font-medium text-purple-400">Parcelado</span>
+                  )}
+                </span>
                 <span className="font-mono text-sm font-semibold text-zinc-100">{formatCurrency(order.order_value)}</span>
               </div>
               <div className="flex items-center justify-between gap-2 mt-1.5">
@@ -115,7 +121,15 @@ export function OSTable({ orders, onEdit, onRefresh }: OSTableProps) {
               <div className="flex items-center justify-between mt-2 pt-2 border-t border-zinc-800/40">
                 <span className="font-mono text-[11px] text-zinc-600">{formatDate(order.order_date)}</span>
                 <div className="flex items-center gap-0.5">
-                  {order.status === "Pendente" && (
+                  {order.payment_type === "parcelado" ? (
+                    <Button
+                      variant="ghost" size="icon"
+                      className="h-7 w-7 text-purple-400 hover:text-purple-300 hover:bg-purple-500/10"
+                      onClick={() => onManageInstallments(order)}
+                    >
+                      <Layers className="h-3.5 w-3.5" />
+                    </Button>
+                  ) : order.status === "Pendente" && (
                     <Button
                       variant="ghost" size="icon"
                       className="h-7 w-7 text-emerald-500 hover:text-emerald-400 hover:bg-emerald-500/10"
@@ -202,7 +216,12 @@ export function OSTable({ orders, onEdit, onRefresh }: OSTableProps) {
                 >
                   <td className="whitespace-nowrap px-4 py-3 text-xs text-zinc-500 font-mono">{formatDate(order.order_date)}</td>
                   <td className="whitespace-nowrap px-4 py-3">
-                    <span className="font-mono text-xs font-semibold text-cyan-400">{order.os_number}</span>
+                    <span className="flex items-center gap-1.5">
+                      <span className="font-mono text-xs font-semibold text-cyan-400">{order.os_number}</span>
+                      {order.payment_type === "parcelado" && (
+                        <span className="rounded border border-purple-500/30 bg-purple-500/10 px-1 py-0.5 text-[9px] font-medium text-purple-400">Parc.</span>
+                      )}
+                    </span>
                   </td>
                   <td className="px-4 py-3 text-sm text-zinc-300">{order.client_name}</td>
                   <td className="whitespace-nowrap px-4 py-3">
@@ -220,7 +239,15 @@ export function OSTable({ orders, onEdit, onRefresh }: OSTableProps) {
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex items-center justify-end gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                      {order.status === "Pendente" && (
+                      {order.payment_type === "parcelado" ? (
+                        <Button
+                          variant="ghost" size="icon" title="Gerenciar parcelas"
+                          onClick={() => onManageInstallments(order)}
+                          className="h-7 w-7 text-purple-400 hover:text-purple-300 hover:bg-purple-500/10"
+                        >
+                          <Layers className="h-3.5 w-3.5" />
+                        </Button>
+                      ) : order.status === "Pendente" && (
                         <Button
                           variant="ghost" size="icon" title="Confirmar pagamento"
                           onClick={() => handleConfirm(order.id)}
