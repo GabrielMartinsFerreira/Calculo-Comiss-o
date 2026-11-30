@@ -5,17 +5,18 @@ import { z } from "zod";
  * usuário (formulários, importação OFX). Espelha as CHECK constraints do
  * banco — a defesa real já está lá (RLS + constraints); isto só antecipa o
  * erro com uma mensagem legível antes do round-trip ao Postgres.
- *
- * Não valida escritas internas derivadas de dados já confiáveis (cópia de
- * recorrentes, sincronização de comissão, parcela automática de empréstimo)
- * — seria overhead sem ganho de segurança.
+ * Schemas `.strict()` bloqueiam mass assignment (campos extras são rejeitados).
  */
 
 const dateStr = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida (esperado AAAA-MM-DD)");
-const dayOfMonth = z.number().int().min(1).max(31);
-const money = z.number().finite().nonnegative("Valor não pode ser negativo");
-const moneyPositive = z.number().finite().positive("Valor deve ser maior que zero");
+const dayOfMonth = z.number().int().min(1, "Dia entre 1 e 31").max(31, "Dia entre 1 e 31");
+const money = z.number().finite().nonnegative("Valor não pode ser negativo").max(99_999_999, "Valor muito alto");
+const moneyPositive = z.number().finite().positive("Valor deve ser maior que zero").max(99_999_999, "Valor muito alto");
 const shortText = (max: number) => z.string().trim().min(1, "Campo obrigatório").max(max);
+const uuid = z.string().uuid();
+const color = z.string().regex(/^#[0-9a-fA-F]{6}$/, "Cor inválida");
+const paymentMethod = z.enum(["Dinheiro", "Pix", "Débito", "Cartão de Crédito"]);
+const kind = z.enum(["receita", "despesa"]);
 
 function parseOrThrow<T>(schema: z.ZodType<T>, data: unknown): T {
   const result = schema.safeParse(data);
@@ -25,62 +26,22 @@ function parseOrThrow<T>(schema: z.ZodType<T>, data: unknown): T {
   return result.data;
 }
 
-// ── Ordens de Serviço ─────────────────────────────────────────
-
-export const ServiceOrderInsertSchema = z.object({
-  os_number: shortText(50),
-  client_name: shortText(200),
-  order_date: dateStr,
-  order_value: moneyPositive,
-  payment_method: z.enum(["Pix", "Boleto", "Cartão"]),
-  status: z.enum(["Pendente", "Pago"]),
-  payment_type: z.enum(["avista", "parcelado"]),
-  down_payment: money.nullable(),
-  competencia: dateStr,
-}).superRefine((v, ctx) => {
-  if (v.payment_type === "parcelado" && (v.down_payment ?? 0) > v.order_value) {
-    ctx.addIssue({ code: "custom", path: ["down_payment"], message: "O sinal não pode ser maior que o valor total" });
-  }
-});
-export const ServiceOrderUpdateSchema = z.object({
-  os_number: shortText(50),
-  client_name: shortText(200),
-  order_date: dateStr,
-  order_value: moneyPositive,
-  payment_method: z.enum(["Pix", "Boleto", "Cartão"]),
-  status: z.enum(["Pendente", "Pago"]),
-  payment_type: z.enum(["avista", "parcelado"]),
-  down_payment: money.nullable(),
-  competencia: dateStr,
-}).partial();
-
-// ── Parcelas de OS (comissão parcelada) ───────────────────────
-
-export const OrderInstallmentInsertSchema = z.object({
-  service_order_id: z.string().uuid(),
-  installment_number: z.number().int().nonnegative(),
-  amount: moneyPositive,
-  due_date: dateStr,
-  competencia: dateStr,
-  status: z.enum(["Pendente", "Pago"]),
-  paid_at: z.string().nullable(),
-});
-
 // ── Receitas ──────────────────────────────────────────────────
 
 export const IncomeEntryInsertSchema = z.object({
   competencia: dateStr,
   description: shortText(200),
-  category: z.enum(["Salário", "Benefício", "Transporte", "Comissão", "Empréstimo", "Outro"]),
+  category: shortText(60),
   type: z.enum(["Fixo", "Variável"]),
   amount: money,
-  due_description: z.string().max(100).nullable(),
-  is_commission: z.boolean(),
-  is_recurring: z.boolean(),
-  loan_id: z.string().uuid().nullable().optional(),
+  due_day: dayOfMonth.nullable(),
+  due_description: z.string().max(100).nullable().optional(),
   status: z.enum(["Pendente", "Recebido"]),
+  account_id: uuid.nullable().optional(),
+  template_id: uuid.nullable().optional(),
+  loan_id: uuid.nullable().optional(),
   external_id: z.string().max(200).nullable().optional(),
-});
+}).strict();
 export const IncomeEntryUpdateSchema = IncomeEntryInsertSchema.partial();
 
 // ── Despesas ──────────────────────────────────────────────────
@@ -88,18 +49,98 @@ export const IncomeEntryUpdateSchema = IncomeEntryInsertSchema.partial();
 export const ExpenseEntryInsertSchema = z.object({
   competencia: dateStr,
   description: shortText(200),
-  category: z.enum(["Assinatura", "Saúde", "Cartão", "Alimentação", "Transporte", "Lazer", "Parcela", "Outro"]),
+  category: shortText(60),
   type: z.enum(["Fixo", "Variável"]),
   amount: money,
   due_day: dayOfMonth.nullable(),
-  is_recurring: z.boolean(),
-  payment_method: z.enum(["Dinheiro", "Pix", "Débito", "Cartão de Crédito"]),
+  payment_method: paymentMethod,
   status: z.enum(["Pendente", "Pago", "Aguardando"]),
-  credit_card_id: z.string().uuid().nullable().optional(),
-  recurring_service_id: z.string().uuid().nullable().optional(),
+  credit_card_id: uuid.nullable().optional(),
+  account_id: uuid.nullable().optional(),
+  template_id: uuid.nullable().optional(),
+  purchase_id: uuid.nullable().optional(),
+  installment_number: z.number().int().positive().nullable().optional(),
+  installment_total: z.number().int().positive().nullable().optional(),
   external_id: z.string().max(200).nullable().optional(),
-});
+}).strict();
 export const ExpenseEntryUpdateSchema = ExpenseEntryInsertSchema.partial();
+
+// ── Fixos (modelos recorrentes) ──────────────────────────────
+
+export const RecurringTemplateSchema = z.object({
+  kind,
+  description: shortText(200),
+  category: shortText(60),
+  amount: money,
+  day_of_month: dayOfMonth.nullable(),
+  payment_method: paymentMethod.nullable(),
+  credit_card_id: uuid.nullable(),
+  account_id: uuid.nullable(),
+  start_month: dateStr,
+  end_month: dateStr.nullable(),
+  active: z.boolean(),
+}).strict().refine((t) => !t.end_month || t.end_month >= t.start_month, {
+  message: "O mês final não pode ser antes do inicial",
+});
+export const RecurringTemplateUpdateSchema = z.object({
+  kind,
+  description: shortText(200),
+  category: shortText(60),
+  amount: money,
+  day_of_month: dayOfMonth.nullable(),
+  payment_method: paymentMethod.nullable(),
+  credit_card_id: uuid.nullable(),
+  account_id: uuid.nullable(),
+  start_month: dateStr,
+  end_month: dateStr.nullable(),
+  active: z.boolean(),
+}).strict().partial();
+
+// ── Compras parceladas ───────────────────────────────────────
+
+export const InstallmentPurchaseSchema = z.object({
+  description: shortText(200),
+  category: shortText(60),
+  total_amount: moneyPositive,
+  installments_count: z.number().int().min(1).max(120, "Máximo de 120 parcelas"),
+  first_month: dateStr,
+  day_of_month: dayOfMonth.nullable(),
+  payment_method: paymentMethod,
+  credit_card_id: uuid.nullable(),
+  account_id: uuid.nullable(),
+}).strict();
+
+// ── Categorias ───────────────────────────────────────────────
+
+export const CategorySchema = z.object({
+  kind,
+  name: shortText(60),
+  color,
+  icon: shortText(40),
+  sort_order: z.number().int().optional(),
+  archived: z.boolean().optional(),
+}).strict();
+
+// ── Contas e transferências ──────────────────────────────────
+
+export const AccountSchema = z.object({
+  name: shortText(60),
+  kind: z.enum(["corrente", "poupanca", "carteira", "investimento", "outro"]),
+  initial_balance: z.number().finite(),
+  color,
+  is_default: z.boolean().optional(),
+  archived: z.boolean().optional(),
+  sort_order: z.number().int().optional(),
+}).strict();
+
+export const TransferSchema = z.object({
+  from_account_id: uuid,
+  to_account_id: uuid,
+  amount: moneyPositive,
+  transfer_date: dateStr,
+  competencia: dateStr,
+  description: z.string().trim().max(200).nullable(),
+}).strict().refine((t) => t.from_account_id !== t.to_account_id, { message: "Escolha contas diferentes" });
 
 // ── Cartões de Crédito ───────────────────────────────────────
 
@@ -108,20 +149,26 @@ export const CreditCardInsertSchema = z.object({
   limit_amount: money,
   closing_day: dayOfMonth.nullable(),
   due_day: dayOfMonth.nullable(),
-});
+}).strict();
 export const CreditCardUpdateSchema = CreditCardInsertSchema.partial();
 
-// ── Serviços Recorrentes (Assinaturas) ───────────────────────
+// ── Metas ─────────────────────────────────────────────────────
 
-export const RecurringServiceInsertSchema = z.object({
-  service_name: shortText(100),
-  amount: moneyPositive,
-  billing_day: dayOfMonth,
-  credit_card_id: z.string().uuid().nullable(),
-  category: z.enum(["Assinatura", "Saúde", "Cartão", "Alimentação", "Transporte", "Lazer", "Parcela", "Outro"]),
-  status: z.enum(["Ativo", "Pausado"]),
-});
-export const RecurringServiceUpdateSchema = RecurringServiceInsertSchema.partial();
+export const GoalSchema = z.object({
+  name: shortText(80),
+  target_amount: moneyPositive,
+  target_date: dateStr.nullable(),
+  color,
+  icon: shortText(40),
+  archived: z.boolean().optional(),
+}).strict();
+
+export const GoalContributionSchema = z.object({
+  goal_id: uuid,
+  amount: z.number().finite().refine((v) => v !== 0, "Valor não pode ser zero"),
+  contribution_date: dateStr,
+  note: z.string().trim().max(200).nullable(),
+}).strict();
 
 // ── Empréstimos Pessoais ──────────────────────────────────────
 
@@ -131,18 +178,13 @@ export const CreateLoanPayloadSchema = z.object({
   installment_amount: moneyPositive,
   total_installments: z.number().int().positive().max(600),
   due_day: dayOfMonth.nullable(),
-});
+}).strict();
 
 // ── Orçamento ─────────────────────────────────────────────────
 
-export const BudgetSettingsSchema = z.object({
-  variable_expense_limit: money.nullable(),
-  notes: z.string().max(500).nullable().optional(),
-});
-
 export const BudgetCategorySchema = z.object({
-  category_name: shortText(100),
+  category_name: shortText(60),
   allocated_amount: money,
-});
+}).strict();
 
 export { parseOrThrow };

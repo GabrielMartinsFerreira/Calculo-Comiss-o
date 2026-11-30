@@ -7,7 +7,7 @@ import type { User } from "@supabase/supabase-js";
 import { cn } from "@/lib/utils";
 import { signOut } from "@/lib/supabase";
 import { toast } from "@/lib/use-toast";
-import { MODULES } from "@/lib/modules";
+import { MODULES, isActivePath } from "@/lib/modules";
 import { useModulePrefs } from "./ModulePrefsContext";
 
 interface SidebarProps {
@@ -61,7 +61,7 @@ export function Sidebar({ user }: SidebarProps) {
           Menu
         </p>
         {visibleModules.map(({ href, label, icon: Icon }) => {
-          const active = pathname === href;
+          const active = isActivePath(pathname, href);
           return (
             <Link
               key={href}
@@ -89,7 +89,7 @@ export function Sidebar({ user }: SidebarProps) {
         <div className="rounded-lg bg-zinc-900/50 border border-zinc-800 p-3">
           <div className="flex items-center gap-1.5">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_#10b981] animate-pulse" />
-            <p className="text-[11px] text-zinc-500">Conectado ao Supabase</p>
+            <p className="text-[11px] text-zinc-500">Dados salvos na nuvem</p>
           </div>
         </div>
         <button

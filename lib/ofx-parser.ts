@@ -1,7 +1,4 @@
-import type {
-  ExpenseEntryInsert, IncomeEntryInsert,
-  ExpenseCategory, IncomeCategory,
-} from "./finance";
+import type { ExpenseInsert, IncomeInsert } from "./finance-db";
 
 /**
  * Parser de extratos OFX (Open Financial Exchange).
@@ -116,35 +113,37 @@ export function parseOfx(raw: string): OfxParseResult {
 
 export interface OfxExpenseMapOptions {
   /** Categoria atribuída às despesas importadas (default "Outro"). */
-  category?: ExpenseCategory;
+  category?: string;
   /** Vincula as despesas a um cartão de crédito (opcional). */
   creditCardId?: string | null;
   /** Sobrescreve a competência de todas as linhas (default: a da transação). */
   competencia?: string;
+  accountId?: string | null;
 }
 
 export interface OfxIncomeMapOptions {
-  category?: IncomeCategory;
+  category?: string;
   competencia?: string;
+  accountId?: string | null;
 }
 
 /** Converte as SAÍDAS (debits) do extrato em despesas prontas para inserir. */
 export function ofxToExpenseInserts(
   txns: OfxTransaction[],
   opts: OfxExpenseMapOptions = {}
-): ExpenseEntryInsert[] {
+): ExpenseInsert[] {
   return txns
     .filter((t) => t.type === "debit")
     .map((t) => ({
       competencia: opts.competencia ?? t.competencia,
       description: t.description,
       category: opts.category ?? "Outro",
-      type: "Variável",
+      type: "Variável" as const,
       amount: Math.abs(t.amount),
-      due_day: null,
-      is_recurring: false,
-      payment_method: opts.creditCardId ? "Cartão de Crédito" : "Débito",
-      status: "Pago",
+      due_day: Number(t.date.slice(8, 10)) || null,
+      payment_method: (opts.creditCardId ? "Cartão de Crédito" : "Débito") as "Cartão de Crédito" | "Débito",
+      status: "Pago" as const,
+      account_id: opts.accountId ?? null,
       credit_card_id: opts.creditCardId ?? null,
       external_id: t.fitid,
     }));
@@ -154,19 +153,18 @@ export function ofxToExpenseInserts(
 export function ofxToIncomeInserts(
   txns: OfxTransaction[],
   opts: OfxIncomeMapOptions = {}
-): IncomeEntryInsert[] {
+): IncomeInsert[] {
   return txns
     .filter((t) => t.type === "credit")
     .map((t) => ({
       competencia: opts.competencia ?? t.competencia,
       description: t.description,
       category: opts.category ?? "Outro",
-      type: "Variável",
+      type: "Variável" as const,
       amount: Math.abs(t.amount),
-      due_description: null,
-      is_commission: false,
-      is_recurring: false,
-      status: "Recebido",
+      due_day: Number(t.date.slice(8, 10)) || null,
+      status: "Recebido" as const,
+      account_id: opts.accountId ?? null,
       external_id: t.fitid,
     }));
 }

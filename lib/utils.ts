@@ -38,3 +38,37 @@ export function getCurrentCompetencia(): string {
 export function capitalizeFirst(str: string): string {
   return str.charAt(0).toUpperCase() + str.slice(1);
 }
+
+/**
+ * Converte texto digitado em valor: aceita "1.234,56", "1234,56", "1234.56",
+ * "R$ 85" e "85". Devolve NaN se não houver número.
+ */
+export function parseMoney(raw: string): number {
+  let s = raw.replace(/[^\d,.-]/g, "");
+  if (!s) return NaN;
+  const lastComma = s.lastIndexOf(",");
+  const lastDot = s.lastIndexOf(".");
+  if (lastComma > -1 && lastComma > lastDot) {
+    s = s.replace(/\./g, "").replace(",", "."); // decimal = vírgula
+  } else if (lastDot > -1 && lastComma > -1) {
+    s = s.replace(/,/g, ""); // decimal = ponto, vírgula = milhar
+  } else if (lastDot > -1 && /^\d{1,3}(\.\d{3})+$/.test(s)) {
+    s = s.replace(/\./g, ""); // "1.500" = mil e quinhentos
+  }
+  const n = Number(s);
+  return Number.isFinite(n) ? Math.round(n * 100) / 100 : NaN;
+}
+
+/** Valor para preencher um input (vírgula decimal, sem símbolo). */
+export function moneyToInput(v: number): string {
+  return v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+/** Cores dos gráficos — validadas (CVD/contraste) contra a superfície escura #161b26. */
+export const CHART_COLORS = {
+  receita: "#059669",
+  despesa: "#8b5cf6",
+  saldo: "#0891b2",
+  grid: "#27272a",
+  axis: "#71717a",
+} as const;

@@ -6,6 +6,7 @@ import { supabase } from "@/lib/supabase";
 import { Sidebar } from "./Sidebar";
 import { BottomNav } from "./BottomNav";
 import { ModulePrefsProvider } from "./ModulePrefsContext";
+import { FinanceRefsProvider } from "@/components/finance/FinanceRefs";
 
 interface ConditionalLayoutProps {
   children: React.ReactNode;
@@ -52,6 +53,7 @@ export function ConditionalLayout({ children, initialUser }: ConditionalLayoutPr
 
   return (
     <ModulePrefsProvider userId={user?.id ?? null}>
+      <FinanceRefsProvider userId={user?.id ?? null}>
       <div className="flex min-h-screen w-full overflow-x-hidden">
         {/* Sidebar: visível apenas em desktop (md+) */}
         <div className="hidden md:flex">
@@ -64,6 +66,7 @@ export function ConditionalLayout({ children, initialUser }: ConditionalLayoutPr
         {/* Bottom nav: visível apenas em mobile */}
         <BottomNav user={user} />
       </div>
+      </FinanceRefsProvider>
     </ModulePrefsProvider>
   );
 }

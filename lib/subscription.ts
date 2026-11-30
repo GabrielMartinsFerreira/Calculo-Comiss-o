@@ -10,7 +10,14 @@ import type { SubscriptionGate } from "./types";
  * o Dashboard funciona como vitrine e o checkout precisa ser alcançável
  * mesmo com a assinatura vencida.
  */
-export const PROTECTED_PREFIXES = ["/financas", "/lancamentos", "/relatorios", "/assinaturas"] as const;
+export const PROTECTED_PREFIXES = ["/lancamentos", "/fixos", "/planejamento", "/contas", "/relatorios"] as const;
+
+/**
+ * Gate de assinatura desligado (decisão de 30/11/2026: app de uso pessoal).
+ * O código Stripe/checkout continua no projeto — para voltar a vender,
+ * basta trocar para `true`.
+ */
+export const SUBSCRIPTION_GATE_ENABLED = false;
 
 export function isProtectedPath(pathname: string): boolean {
   return PROTECTED_PREFIXES.some(

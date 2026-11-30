@@ -21,7 +21,7 @@ export const viewport: Viewport = {
 
 export const metadata: Metadata = {
   title: "GG Tech | Controle Financeiro",
-  description: "Sistema de controle de comissionamento comercial — GG Tech",
+  description: "Controle financeiro pessoal — receitas, despesas, fixos e planejamento",
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,

@@ -41,3 +41,6 @@ public/swe-worker-*.js
 
 # Capacitor — pasta Android gerada localmente (criar com: npm run cap:add)
 android/
+
+# Backups locais (dados pessoais)
+backups/
