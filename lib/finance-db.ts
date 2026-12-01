@@ -965,30 +965,49 @@ export async function getOverdueLancamentos(beforeMonth: string): Promise<Lancam
 // IMPORTAÇÃO OFX (dedup por external_id / FITID)
 // ════════════════════════════════════════════════════════════
 
+const OFX_CHUNK = 100; // mantém a URL do filtro .in() curta e os inserts leves
+
 async function existingExternalIds(table: "expense_entries" | "income_entries", ids: string[]): Promise<Set<string>> {
-  if (ids.length === 0) return new Set();
-  const { data } = await supabase.from(table).select("external_id").in("external_id", ids);
-  return new Set(((data ?? []) as { external_id: string | null }[]).map((r) => r.external_id).filter((x): x is string => !!x));
+  const found = new Set<string>();
+  for (let i = 0; i < ids.length; i += OFX_CHUNK) {
+    const { data, error } = await supabase.from(table).select("external_id").in("external_id", ids.slice(i, i + OFX_CHUNK));
+    if (error) throw error;
+    for (const r of (data ?? []) as { external_id: string | null }[]) if (r.external_id) found.add(r.external_id);
+  }
+  return found;
+}
+
+/** Remove o que já existe no banco e repetições dentro do próprio arquivo. */
+async function newRowsOnly<T extends { external_id?: string | null }>(table: "expense_entries" | "income_entries", rows: T[]): Promise<T[]> {
+  const existing = await existingExternalIds(table, [...new Set(rows.map((r) => r.external_id).filter((x): x is string => !!x))]);
+  const seen = new Set<string>();
+  return rows.filter((r) => {
+    if (!r.external_id) return true;
+    if (existing.has(r.external_id) || seen.has(r.external_id)) return false;
+    seen.add(r.external_id);
+    return true;
+  });
+}
+
+async function insertChunked(table: "expense_entries" | "income_entries", rows: object[]): Promise<void> {
+  for (let i = 0; i < rows.length; i += OFX_CHUNK) {
+    const { error } = await supabase.from(table).insert(rows.slice(i, i + OFX_CHUNK));
+    if (error) throw error;
+  }
 }
 
 export async function bulkInsertExpenses(rows: ExpenseInsert[]): Promise<number> {
   if (rows.length === 0) return 0;
   const validated = rows.map((r) => parseOrThrow(ExpenseEntryInsertSchema, r));
-  const existing = await existingExternalIds("expense_entries", validated.map((r) => r.external_id).filter((x): x is string => !!x));
-  const toInsert = validated.filter((r) => !r.external_id || !existing.has(r.external_id));
-  if (toInsert.length === 0) return 0;
-  const { error } = await supabase.from("expense_entries").insert(toInsert);
-  if (error) throw error;
+  const toInsert = await newRowsOnly("expense_entries", validated);
+  await insertChunked("expense_entries", toInsert);
   return toInsert.length;
 }
 
 export async function bulkInsertIncomes(rows: IncomeInsert[]): Promise<number> {
   if (rows.length === 0) return 0;
   const validated = rows.map((r) => parseOrThrow(IncomeEntryInsertSchema, r));
-  const existing = await existingExternalIds("income_entries", validated.map((r) => r.external_id).filter((x): x is string => !!x));
-  const toInsert = validated.filter((r) => !r.external_id || !existing.has(r.external_id));
-  if (toInsert.length === 0) return 0;
-  const { error } = await supabase.from("income_entries").insert(toInsert);
-  if (error) throw error;
+  const toInsert = await newRowsOnly("income_entries", validated);
+  await insertChunked("income_entries", toInsert);
   return toInsert.length;
 }

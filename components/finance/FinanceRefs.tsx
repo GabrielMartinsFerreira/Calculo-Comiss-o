@@ -4,6 +4,7 @@ import { addMonths, format, parseISO, startOfMonth } from "date-fns";
 import { ensureUserSetup, getAccounts, getCategories, getCreditCards } from "@/lib/finance-db";
 import { getCurrentCompetencia } from "@/lib/utils";
 import { clearMonthCache } from "./monthCache";
+import { errorMessage } from "./MonthNav";
 import type { Account, Category, CreditCard, Kind } from "@/lib/finance";
 
 /**
@@ -73,7 +74,7 @@ export function FinanceRefsProvider({ userId, children }: { userId: string | nul
       .then(() => reload())
       .then(() => { if (active) setError(null); })
       .catch((e: unknown) => {
-        if (active) setError(e instanceof Error ? e.message : "Erro ao carregar dados");
+        if (active) setError(errorMessage(e));
       })
       .finally(() => { if (active) setReady(true); });
     return () => { active = false; };

@@ -9,6 +9,7 @@ import { formatCurrency } from "@/lib/utils";
 import { parseOfx, ofxToExpenseInserts, ofxToIncomeInserts, type OfxParseResult } from "@/lib/ofx-parser";
 import { bulkInsertExpenses, bulkInsertIncomes } from "@/lib/finance-db";
 import { toast } from "@/lib/use-toast";
+import { errorMessage } from "./MonthNav";
 import type { CreditCard } from "@/lib/finance";
 
 interface OfxImportModalProps {
@@ -85,8 +86,7 @@ export function OfxImportModal({ open, onOpenChange, creditCards, onSuccess }: O
       reset();
       onOpenChange(false);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Erro desconhecido";
-      toast({ title: "Erro ao importar", description: msg, variant: "destructive" });
+      toast({ title: "Erro ao importar", description: errorMessage(err), variant: "destructive" });
     } finally {
       setLoading(false);
     }

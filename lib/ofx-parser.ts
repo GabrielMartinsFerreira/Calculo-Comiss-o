@@ -64,6 +64,25 @@ export function parseOfxAmount(raw: string | null): number {
   return Number.isNaN(n) ? 0 : n;
 }
 
+/**
+ * Alguns bancos (ex.: Nubank — compra + IOF) repetem o mesmo <FITID> em transações
+ * DIFERENTES do mesmo arquivo. O banco de dados exige external_id único por usuário,
+ * então a 2ª ocorrência ganha um sufixo determinístico (valor em centavos e, se ainda
+ * colidir, um contador). Reimportar o mesmo arquivo gera as mesmas chaves → dedup continua.
+ */
+function disambiguateFitids(txns: OfxTransaction[]): void {
+  const used = new Set<string>();
+  for (const t of txns) {
+    if (!t.fitid) continue;
+    if (!used.has(t.fitid)) { used.add(t.fitid); continue; }
+    const base = `${t.fitid}#${Math.round(Math.abs(t.amount) * 100)}`;
+    let key = base;
+    for (let n = 2; used.has(key); n++) key = `${base}-${n}`;
+    used.add(key);
+    t.fitid = key;
+  }
+}
+
 /** Faz o parse completo do texto bruto de um arquivo .ofx. */
 export function parseOfx(raw: string): OfxParseResult {
   const transactions: OfxTransaction[] = [];
@@ -96,6 +115,8 @@ export function parseOfx(raw: string): OfxParseResult {
       description: memo.replace(/\s+/g, " ").trim(),
     });
   }
+
+  disambiguateFitids(transactions);
 
   const debits  = transactions.filter((t) => t.type === "debit");
   const credits = transactions.filter((t) => t.type === "credit");
