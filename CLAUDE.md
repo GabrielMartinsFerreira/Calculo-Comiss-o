@@ -67,6 +67,13 @@ Foi validada com PGlite (Postgres WASM) rodando 001→014 sobre uma cópia dos d
 "Empréstimo" e correção do `start_month` dos fixos migrados (a 014 usou `now()` em UTC → ficaram em dez/26).
 **`016_dividas_parceladas.sql`** — `debts.installments` + `debt_id` (ON DELETE CASCADE) em receitas/despesas e
 `installment_number/total` em receitas: dívida parcelada gera 1 lançamento pendente por mês.
+**`017_hardening_seguranca.sql`** — auditoria de 01/12/2026 (`docs/AUDITORIA-SEGURANCA-2026-12-01.md`):
+`subscriptions` vira **só leitura** para o usuário (política `user_own_read`; escrita só via service_role),
+`anon` sem GRANT nas tabelas, sem TRUNCATE para `authenticated`, funções de trigger sem EXECUTE público,
+`set_user_id` → INVOKER, políticas com `(SELECT auth.uid())` e índices nas FKs.
+
+> **Exceção à regra `user_own`:** tabelas cujo conteúdo **o sistema** decide (assinatura, plano, papel)
+> ganham só política de SELECT — nunca FOR ALL, senão o usuário edita o próprio plano.
 
 > ⚠️ **Lição (fuso):** o Postgres do Supabase roda em **UTC**. Nunca use `now()`/`current_date` para
 > decidir competência numa migração; no front, nunca `new Date().toISOString().slice(0,10)` para "hoje"

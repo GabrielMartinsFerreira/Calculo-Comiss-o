@@ -47,6 +47,8 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  // Não anunciar o framework ("X-Powered-By: Next.js") — menos pista para quem faz reconhecimento.
+  poweredByHeader: false,
   async headers() {
     return [{ source: "/(.*)", headers: securityHeaders }];
   },

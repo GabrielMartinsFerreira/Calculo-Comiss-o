@@ -4,7 +4,19 @@ import { createBrowserClient } from "@supabase/ssr";
 const supabaseUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").trim();
 const supabaseAnonKey = (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "").trim();
 
-export const supabase = createBrowserClient(supabaseUrl, supabaseAnonKey);
+// O cookie de sessão é gravado pelo próprio navegador (document.cookie), então
+// não pode ser HttpOnly — por isso ele precisa das outras proteções. O default do
+// @supabase/ssr é SameSite=Lax, sem Secure e validade de 400 dias; aqui alinhamos
+// com o que o proxy já grava ao refrescar (strict + secure) e com o "Lembrar-me
+// por 30 dias" que a tela de login promete.
+export const supabase = createBrowserClient(supabaseUrl, supabaseAnonKey, {
+  cookieOptions: {
+    path: "/",
+    sameSite: "strict",
+    secure: process.env.NODE_ENV === "production",
+    maxAge: 30 * 24 * 60 * 60,
+  },
+});
 
 // ── Auth ─────────────────────────────────────────────────────
 
