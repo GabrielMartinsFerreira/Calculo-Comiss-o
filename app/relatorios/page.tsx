@@ -97,7 +97,7 @@ export default function RelatoriosPage() {
         </Button>
       </PageHeader>
 
-      {loading ? <LoadingBlock label="Montando relatório..." /> : (
+      {loading ? <LoadingBlock label="Montando relatório…" /> : (
         <>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Stat label="Receitas" value={totalIn} cls="text-emerald-400" />

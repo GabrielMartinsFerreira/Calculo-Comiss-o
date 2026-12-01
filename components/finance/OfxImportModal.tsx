@@ -181,7 +181,7 @@ export function OfxImportModal({ open, onOpenChange, creditCards, onSuccess }: O
           </Button>
           <Button onClick={handleImport} disabled={loading || !result} className="gap-1.5">
             <FileText className="h-3.5 w-3.5" />
-            {loading ? "Importando..." : "Importar"}
+            {loading ? "Importando…" : "Importar"}
           </Button>
         </DialogFooter>
       </DialogContent>

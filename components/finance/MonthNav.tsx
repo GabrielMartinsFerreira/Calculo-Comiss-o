@@ -48,7 +48,7 @@ export function PageHeader({ section, title, subtitle, children }: {
   );
 }
 
-export function LoadingBlock({ label = "Carregando..." }: { label?: string }) {
+export function LoadingBlock({ label = "Carregando…" }: { label?: string }) {
   return (
     <div className="flex items-center justify-center py-20">
       <div className="flex items-center gap-2 text-sm text-zinc-600 font-mono">

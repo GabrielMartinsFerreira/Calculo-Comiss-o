@@ -21,7 +21,7 @@ import {
   ACCOUNT_KINDS, PALETTE, computeCardInvoices,
   type Account, type AccountKind, type CreditCard, type InstallmentPurchase, type Lancamento, type Transfer,
 } from "@/lib/finance";
-import { cn, formatCurrency, formatDate, formatMonthYearShort, moneyToInput, parseMoney } from "@/lib/utils";
+import { cn, formatCurrency, formatDate, formatMonthYearShort, moneyToInput, parseMoney, todayISO } from "@/lib/utils";
 import { toast } from "@/lib/use-toast";
 
 const selectCls =
@@ -349,7 +349,7 @@ function AdjustDialog({ account, current, onClose, onSaved }: { account: Account
 }
 
 function TransferDialog({ open, onClose, accounts, month, onSaved }: { open: boolean; onClose: () => void; accounts: Account[]; month: string; onSaved: () => void }) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayISO();
   const [f, setF] = useState({ from: "", to: "", amount: "", date: today, description: "" });
   useEffect(() => {
     if (open) setF({ from: accounts[0]?.id ?? "", to: accounts[1]?.id ?? "", amount: "", date: today, description: "" });

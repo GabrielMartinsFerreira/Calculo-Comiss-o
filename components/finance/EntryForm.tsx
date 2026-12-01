@@ -254,7 +254,7 @@ export function EntryForm({ open, onOpenChange, competencia, initialMode = "desp
             <Input
               autoFocus
               list={mode === "emprestimo" ? undefined : "entry-hints"}
-              placeholder={mode === "receita" ? "Ex: Salário, Freelance..." : mode === "emprestimo" ? "Ex: João" : "Ex: Mercado, Aluguel, Gasolina..."}
+              placeholder={mode === "receita" ? "Ex: Salário, Freelance…" : mode === "emprestimo" ? "Ex: João" : "Ex: Mercado, Aluguel, Gasolina…"}
               value={form.description}
               onChange={(e) => onDescription(e.target.value)}
               required
@@ -337,7 +337,7 @@ export function EntryForm({ open, onOpenChange, competencia, initialMode = "desp
                 <div className="space-y-1.5">
                   <Label className="text-xs text-zinc-400">Cartão</Label>
                   <select className={selectCls} value={form.credit_card_id} onChange={(e) => set("credit_card_id", e.target.value)}>
-                    <option value="">{cards.length ? "Escolher..." : "Nenhum cadastrado"}</option>
+                    <option value="">{cards.length ? "Escolher…" : "Nenhum cadastrado"}</option>
                     {cards.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                   </select>
                 </div>
@@ -384,7 +384,7 @@ export function EntryForm({ open, onOpenChange, competencia, initialMode = "desp
 
           <DialogFooter className="pt-1">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
-            <Button type="submit" disabled={saving}>{saving ? "Salvando..." : isEdit ? "Salvar" : "Lançar"}</Button>
+            <Button type="submit" disabled={saving}>{saving ? "Salvando…" : isEdit ? "Salvar" : "Lançar"}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

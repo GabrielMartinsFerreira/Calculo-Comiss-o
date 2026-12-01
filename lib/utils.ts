@@ -35,6 +35,11 @@ export function getCurrentCompetencia(): string {
   return format(startOfMonth(new Date()), "yyyy-MM-dd");
 }
 
+/** Data de hoje no fuso LOCAL (yyyy-MM-dd). Nunca use toISOString() para isso: é UTC e vira o dia às 21h. */
+export function todayISO(): string {
+  return format(new Date(), "yyyy-MM-dd");
+}
+
 export function capitalizeFirst(str: string): string {
   return str.charAt(0).toUpperCase() + str.slice(1);
 }

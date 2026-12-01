@@ -110,7 +110,7 @@ export default function CheckoutPage() {
 
         <div className="mt-6 flex flex-col gap-2">
           <Button onClick={hasPaidSub ? handleManage : handleSubscribe} disabled={redirecting} className="w-full">
-            {redirecting ? "Redirecionando..." : hasPaidSub ? "Gerir cobrança" : "Assinar agora"}
+            {redirecting ? "Redirecionando…" : hasPaidSub ? "Gerir cobrança" : "Assinar agora"}
           </Button>
           {active && (
             <Button asChild variant="neon" className="w-full">

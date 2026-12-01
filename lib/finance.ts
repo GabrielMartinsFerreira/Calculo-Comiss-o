@@ -452,6 +452,67 @@ export function goalProgress(goal: Goal, contributions: GoalContribution[], toda
   return { saved, percent, remaining, monthlyNeeded, monthsLeft };
 }
 
+// ── Dívidas (quem me deve / a quem eu devo) ──────────────────
+
+export type DebtDirection = "a_receber" | "a_pagar";
+
+export interface Debt {
+  id: string;
+  user_id: string | null;
+  direction: DebtDirection;
+  person: string;
+  description: string | null;
+  amount: number;
+  debt_date: string;
+  due_date: string | null;
+  settled: boolean;
+  origin_income_id: string | null;
+  origin_expense_id: string | null;
+  created_at: string;
+}
+
+export interface DebtPayment {
+  id: string;
+  debt_id: string;
+  amount: number;
+  paid_on: string;
+  note: string | null;
+  income_entry_id: string | null;
+  expense_entry_id: string | null;
+}
+
+export interface DebtStatus {
+  paid: number;
+  remaining: number;
+  percent: number;
+  overdue: boolean;
+}
+
+export function debtStatus(debt: Debt, payments: DebtPayment[], today = new Date()): DebtStatus {
+  const paid = payments.filter((p) => p.debt_id === debt.id).reduce((s, p) => s + Number(p.amount), 0);
+  const total = Number(debt.amount);
+  const remaining = debt.settled ? 0 : Math.max(0, Math.round((total - paid) * 100) / 100);
+  const percent = total > 0 ? Math.min(100, (paid / total) * 100) : 0;
+  const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+  const overdue = remaining > 0 && !!debt.due_date && debt.due_date < todayStr;
+  return { paid, remaining, percent: debt.settled ? 100 : percent, overdue };
+}
+
+/** Saldo por pessoa: quanto ela me deve (positivo) ou eu devo a ela (negativo). */
+export function debtsByPerson(debts: Debt[], payments: DebtPayment[]): { person: string; aReceber: number; aPagar: number; net: number; open: number }[] {
+  const map = new Map<string, { person: string; aReceber: number; aPagar: number; net: number; open: number }>();
+  for (const d of debts) {
+    const key = d.person.trim().toLowerCase();
+    const row = map.get(key) ?? { person: d.person.trim(), aReceber: 0, aPagar: 0, net: 0, open: 0 };
+    const { remaining } = debtStatus(d, payments);
+    if (d.direction === "a_receber") row.aReceber += remaining; else row.aPagar += remaining;
+    if (remaining > 0) row.open += 1;
+    row.net = row.aReceber - row.aPagar;
+    map.set(key, row);
+  }
+  return [...map.values()].sort((a, b) => Math.abs(b.net) - Math.abs(a.net));
+}
+
 // ── Categorias padrão (seed de novas contas) ─────────────────
 
 export const DEFAULT_CATEGORIES: { kind: Kind; name: string; color: string; icon: string }[] = [
@@ -467,6 +528,7 @@ export const DEFAULT_CATEGORIES: { kind: Kind; name: string; color: string; icon
   { kind: "despesa", name: "Educação",     color: "#6366f1", icon: "graduation-cap" },
   { kind: "despesa", name: "Compras",      color: "#d946ef", icon: "shopping-bag" },
   { kind: "despesa", name: "Parcela",      color: "#a855f7", icon: "layers" },
+  { kind: "despesa", name: "Empréstimo",   color: "#f97316", icon: "handshake" },
   { kind: "despesa", name: "Outro",        color: "#71717a", icon: "tag" },
   { kind: "receita", name: "Salário",      color: "#10b981", icon: "briefcase" },
   { kind: "receita", name: "Freelance",    color: "#8b5cf6", icon: "laptop" },

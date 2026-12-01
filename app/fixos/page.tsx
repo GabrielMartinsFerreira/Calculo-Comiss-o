@@ -108,7 +108,7 @@ export default function FixosPage() {
         <Stat label="Fixos no cartão" value={onCard} cls="text-pink-300" />
       </div>
 
-      {loading ? <LoadingBlock label="Carregando fixos..." /> : (
+      {loading ? <LoadingBlock label="Carregando fixos…" /> : (
         <div className="grid gap-5 lg:grid-cols-2">
           {(["despesa", "receita"] as const).map((kind) => (
             <Card key={kind}>
@@ -326,7 +326,7 @@ function TemplateForm({ open, onOpenChange, editing, initialKind, onSaved }: {
                 <div className="space-y-1.5">
                   <Label className="text-xs text-zinc-400">Cartão</Label>
                   <select className={selectCls} value={f.credit_card_id} onChange={(e) => set("credit_card_id", e.target.value)}>
-                    <option value="">Escolher...</option>
+                    <option value="">Escolher…</option>
                     {cards.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                   </select>
                 </div>
@@ -370,7 +370,7 @@ function TemplateForm({ open, onOpenChange, editing, initialKind, onSaved }: {
           )}
           <DialogFooter className="pt-1">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
-            <Button type="submit" disabled={saving}>{saving ? "Salvando..." : "Salvar"}</Button>
+            <Button type="submit" disabled={saving}>{saving ? "Salvando…" : "Salvar"}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

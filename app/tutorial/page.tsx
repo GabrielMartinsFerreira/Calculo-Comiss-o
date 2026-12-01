@@ -2,7 +2,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
-import { ChevronDown, Lightbulb, Rocket, ListChecks, Repeat2, Landmark, Target, ArrowRight, type LucideIcon } from "lucide-react";
+import { ChevronDown, Lightbulb, Rocket, ListChecks, Repeat2, Landmark, Target, ArrowRight, Handshake, type LucideIcon } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 
@@ -55,6 +55,16 @@ const SECTIONS: Section[] = [
       { title: "Transferências", body: "Mover dinheiro entre contas não conta como gasto nem receita." },
     ],
     tip: "Escolha a conta padrão (★): lançamentos sem conta escolhida caem nela.",
+  },
+  {
+    key: "dividas", label: "Dívidas", icon: Handshake, href: "/dividas",
+    steps: [
+      { title: "Alguém te deve", body: "Toque em \"Me devem\", diga quem é e o valor. Se o dinheiro saiu da sua conta agora (você emprestou), deixe a opção marcada e o saldo já desconta." },
+      { title: "Você deve a alguém", body: "Toque em \"Eu devo\". Se pegou o dinheiro emprestado agora, marque que ele entrou na conta." },
+      { title: "Pagamentos aos poucos", body: "Use \"Recebi\" ou \"Paguei\" com qualquer valor — o app mostra quanto falta e quita sozinho quando chega no total. Cada pagamento entra no saldo da conta." },
+      { title: "Por pessoa", body: "A aba Por pessoa junta tudo: se o João te deve R$ 100 e você deve R$ 30 a ele, mostra o líquido de R$ 70." },
+    ],
+    tip: "Coloque a data combinada: dívidas vencidas ficam destacadas em vermelho.",
   },
   {
     key: "planejamento", label: "Planejamento", icon: Target, href: "/planejamento",

@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useState } from "rea
 import { addMonths, format, parseISO, startOfMonth } from "date-fns";
 import { ensureUserSetup, getAccounts, getCategories, getCreditCards } from "@/lib/finance-db";
 import { getCurrentCompetencia } from "@/lib/utils";
+import { clearMonthCache } from "./monthCache";
 import type { Account, Category, CreditCard, Kind } from "@/lib/finance";
 
 /**
@@ -64,6 +65,7 @@ export function FinanceRefsProvider({ userId, children }: { userId: string | nul
   }, []);
 
   useEffect(() => {
+    clearMonthCache();
     if (!userId) return;
     let active = true;
     setReady(false);

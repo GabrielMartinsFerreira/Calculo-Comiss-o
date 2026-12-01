@@ -63,6 +63,12 @@ motor de recorrência (`recurring_templates`, `template_skips`, colunas `templat
 emprego anterior); `installment_purchases`; `goals` + `goal_contributions`; `income_entries.due_day`;
 funções `get_monthly_totals()` e `get_account_movements()`. Roda numa transação.
 Foi validada com PGlite (Postgres WASM) rodando 001→014 sobre uma cópia dos dados reais.
+**`015_dividas.sql`** — `debts` + `debt_payments` (quem me deve / a quem eu devo), categoria de despesa
+"Empréstimo" e correção do `start_month` dos fixos migrados (a 014 usou `now()` em UTC → ficaram em dez/26).
+
+> ⚠️ **Lição (fuso):** o Postgres do Supabase roda em **UTC**. Nunca use `now()`/`current_date` para
+> decidir competência numa migração; no front, nunca `new Date().toISOString().slice(0,10)` para "hoje"
+> (vira o dia às 21h no Brasil) — use `todayISO()` / `getCurrentCompetencia()` de `lib/utils.ts`.
 
 ---
 
@@ -136,7 +142,7 @@ Sempre usar o componente `Badge` com `pulse={true}` para status **Pendente**:
 ## Layout e Navegação
 
 - **Desktop (≥768px):** Sidebar fixa (`w-64`). **Mobile (<768px):** BottomNav com até 4 módulos `primary` + botão **"Mais"** (painel com o resto + Sair) — nunca há scroll horizontal.
-- `lib/modules.ts` → `MODULES` (fonte única): Início `/`, Lançamentos, Fixos, Planejamento, Contas, Relatórios, Tutorial, Configurações. `isActivePath()` para destacar a rota.
+- `lib/modules.ts` → `MODULES` (fonte única): Início `/`, Lançamentos, Fixos, Planejamento, Contas, Dívidas, Relatórios, Tutorial, Configurações. `isActivePath()` para destacar a rota.
 - Início, Lançamentos e Configurações não podem ser ocultados; o resto liga/desliga em Configurações (preferência por dispositivo, `localStorage`).
 - `overflow-x: hidden` fica no wrapper do `ConditionalLayout` — nunca em `html`/`body` (quebra `overflow-x: auto` no Android WebView).
 - Rotas antigas `/financas` → redirect `/lancamentos`; `/assinaturas` → redirect `/fixos` (favoritos do PWA).
@@ -150,7 +156,7 @@ Contexto carregado uma vez por sessão: **categorias, contas, cartões** + o **m
 | Peça | Onde |
 |------|------|
 | `MonthNav`, `PageHeader`, `LoadingBlock`, `errorMessage` | `components/finance/MonthNav.tsx` |
-| `useMonthData(month)` — garante o mês (`ensureMonth`), carrega lançamentos + totais e devolve saldos (`opening`, `current`, `projectedEnd`) | `components/finance/useMonthData.ts` |
+| `useMonthData(month)` — garante o mês (`ensureMonth`), carrega lançamentos + totais e devolve saldos (`opening`, `current`, `projectedEnd`). Cache em memória *stale-while-revalidate* (`monthCache.ts`): voltar a uma tela/mês mostra na hora e atualiza em 2º plano; limpo ao trocar de usuário | `components/finance/useMonthData.ts` |
 | `EntryForm` — modal único: Despesa / Receita / Parcelada / Empréstimo; "Repetir todo mês"; escopo "só este mês / este e os próximos" ao editar fixo | `components/finance/EntryForm.tsx` |
 | `DeleteEntryDialog` — pergunta o alcance (só este mês / encerrar fixo / compra inteira) | `components/finance/DeleteEntryDialog.tsx` |
 | `CategoryBadge`, `ICONS`, `IconGlyph` (ícones guardados como chave texto) | `components/finance/CategoryIcon.tsx` |
@@ -249,7 +255,8 @@ Competência = 1º dia do mês (`yyyy-MM-01`). Valores `numeric(12,2)`. Todas as
 | `goals` / `goal_contributions` | Metas/caixinhas | aporte positivo, resgate negativo; progresso calculado |
 | `budget_settings` / `budget_categories` | Orçamento por categoria/mês | herdado automaticamente do último mês com orçamento |
 | `credit_cards` | Cartões | fatura calculada em runtime (`computeCardInvoices`) |
-| `personal_loans` | Dinheiro emprestado a alguém | parcela = receita com `loan_id`; ao receber, gera a do mês seguinte |
+| `personal_loans` | Empréstimo parcelado antigo (legado) | parcela = receita com `loan_id`; ao receber, gera a do mês seguinte. Aparece em Dívidas → "Me devem" |
+| `debts` / `debt_payments` | Dívidas com pessoas | `direction` a_receber/a_pagar, `person`, `amount`, `due_date`, `settled`. Cada pagamento gera um lançamento **já realizado** (categoria "Empréstimo") ligado por `income_entry_id`/`expense_entry_id`; `origin_*_id` = o dinheiro que saiu/entrou no dia da dívida (opcional). Excluir a dívida apaga esses lançamentos |
 | `user_preferences` | JSONB por conta | reservado para flags futuras |
 | `subscriptions` | SaaS (dormente) | ver "SaaS / Stripe" |
 
@@ -310,6 +317,7 @@ aceita "1.234,56", "1234,56", "1234.56". Toda escrita do usuário passa por `par
 │   ├── fixos/page.tsx           # Fixos (recurring_templates) — criar, editar a partir de, pausar, encerrar
 │   ├── planejamento/page.tsx    # Abas: Orçamento por categoria · Metas · Projeção 12 meses
 │   ├── contas/page.tsx          # Contas + saldos/ajuste/transferências · Cartões/faturas · Compras parceladas
+│   ├── dividas/page.tsx         # Me devem / Eu devo / Por pessoa / Quitadas — pagamentos parciais
 │   ├── relatorios/page.tsx      # Período, por categoria, mês a mês, top 10, exportar CSV (Excel)
 │   ├── configuracoes/page.tsx   # Categorias (criar/renomear/arquivar) + módulos do menu
 │   ├── tutorial/page.tsx        # Guia de uso
@@ -335,7 +343,7 @@ aceita "1.234,56", "1234,56", "1234.56". Toda escrita do usuário passa por `par
 │   └── utils.ts                 # formatCurrency, formatMonthYear, parseMoney, moneyToInput, CHART_COLORS
 ├── proxy.ts                     # Sessão validada no servidor em toda rota
 ├── docs/PLANO-PIVOT-FINANCEIRO.md
-└── supabase/migrations/001…014
+└── supabase/migrations/001…015
 ```
 
 ---

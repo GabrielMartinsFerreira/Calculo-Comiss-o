@@ -157,14 +157,14 @@ export default function LancamentosPage() {
         </div>
         <div className="relative w-full sm:w-56">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-600" />
-          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar..."
+          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar…"
             className="h-8 w-full rounded-lg border border-zinc-800 bg-zinc-900/60 pl-8 pr-3 text-xs text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:border-cyan-500/50" />
         </div>
       </div>
 
       {error && <p className="rounded-lg border border-red-500/30 bg-red-500/5 px-3 py-2 text-sm text-red-400">{error}</p>}
 
-      {loading ? <LoadingBlock label="Carregando lançamentos..." /> : (
+      {loading ? <LoadingBlock label="Carregando lançamentos…" /> : (
         <Card className="overflow-hidden hover:border-zinc-800">
           {visible.length === 0 ? (
             <div className="flex flex-col items-center gap-3 py-14 text-center">

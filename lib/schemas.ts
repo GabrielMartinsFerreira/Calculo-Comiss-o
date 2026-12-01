@@ -180,6 +180,26 @@ export const CreateLoanPayloadSchema = z.object({
   due_day: dayOfMonth.nullable(),
 }).strict();
 
+// ── Dívidas ───────────────────────────────────────────────────
+
+export const DebtSchema = z.object({
+  direction: z.enum(["a_receber", "a_pagar"]),
+  person: shortText(80),
+  description: z.string().trim().max(200).nullable(),
+  amount: moneyPositive,
+  debt_date: dateStr,
+  due_date: dateStr.nullable(),
+  settled: z.boolean().optional(),
+}).strict();
+export const DebtUpdateSchema = DebtSchema.partial();
+
+export const DebtPaymentSchema = z.object({
+  debt_id: uuid,
+  amount: moneyPositive,
+  paid_on: dateStr,
+  note: z.string().trim().max(200).nullable(),
+}).strict();
+
 // ── Orçamento ─────────────────────────────────────────────────
 
 export const BudgetCategorySchema = z.object({

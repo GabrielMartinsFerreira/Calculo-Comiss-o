@@ -1,5 +1,5 @@
 import {
-  LayoutDashboard, ListChecks, Repeat2, Target, Landmark, BarChart2, Settings2, BookOpen,
+  LayoutDashboard, ListChecks, Repeat2, Target, Landmark, BarChart2, Settings2, BookOpen, Handshake,
   type LucideIcon,
 } from "lucide-react";
 
@@ -26,7 +26,8 @@ export const MODULES: ModuleDef[] = [
   { key: "fixos",         href: "/fixos",         label: "Fixos",         icon: Repeat2,         toggleable: true,  primary: true, description: "Contas e receitas que se repetem todo mês" },
   { key: "planejamento",  href: "/planejamento",  label: "Planejamento",  icon: Target,          toggleable: true,  primary: true, description: "Orçamento por categoria, metas e projeção" },
   { key: "contas",        href: "/contas",        label: "Contas",        icon: Landmark,        toggleable: true,  description: "Saldos, cartões, faturas e compras parceladas" },
-  { key: "relatorios",    href: "/relatorios",    label: "Relatórios",    icon: BarChart2,       toggleable: true,  description: "Gastos por categoria, evolução e exportação" },
+  { key: "dividas",       href: "/dividas",       label: "Dívidas",       icon: Handshake,       toggleable: true,  description: "Quem te deve e a quem você deve" },
+  { key: "relatorios",   href: "/relatorios",    label: "Relatórios",    icon: BarChart2,       toggleable: true,  description: "Gastos por categoria, evolução e exportação" },
   { key: "tutorial",      href: "/tutorial",      label: "Tutorial",      icon: BookOpen,        toggleable: true,  description: "Guia rápido de uso" },
   { key: "configuracoes", href: "/configuracoes", label: "Configurações", icon: Settings2,       toggleable: false, description: "Categorias e preferências" },
 ];

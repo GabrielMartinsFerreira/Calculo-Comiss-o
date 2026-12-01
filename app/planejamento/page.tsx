@@ -25,7 +25,7 @@ import {
   type BudgetCategory, type Goal, type GoalContribution,
 } from "@/lib/finance";
 import { averageVariableExpense, buildProjection, type ProjectionMonth } from "@/lib/projection";
-import { CHART_COLORS, cn, formatCurrency, formatDate, formatMonthYear, formatMonthYearShort, getCurrentCompetencia, moneyToInput, parseMoney } from "@/lib/utils";
+import { CHART_COLORS, cn, formatCurrency, formatDate, formatMonthYear, formatMonthYearShort, getCurrentCompetencia, moneyToInput, parseMoney, todayISO } from "@/lib/utils";
 import { toast } from "@/lib/use-toast";
 
 type Tab = "orcamento" | "metas" | "projecao";
@@ -201,7 +201,7 @@ function GoalsTab() {
       {active.length === 0 && (
         <Card><CardContent className="py-12 text-center">
           <PiggyBank className="mx-auto h-8 w-8 text-zinc-700" />
-          <p className="mt-2 text-sm text-zinc-500">Crie uma caixinha: reserva de emergência, viagem, carro...</p>
+          <p className="mt-2 text-sm text-zinc-500">Crie uma caixinha: reserva de emergência, viagem, carro…</p>
           <p className="text-xs text-zinc-600">O app mostra quanto guardar por mês para chegar no prazo.</p>
         </CardContent></Card>
       )}
@@ -219,7 +219,7 @@ function GoalsTab() {
                   <p className="truncate font-medium text-zinc-100">{g.name}</p>
                   <p className="text-[11px] text-zinc-600">{g.target_date ? `até ${formatMonthYear(g.target_date)}` : "sem prazo"}</p>
                 </div>
-                <Button variant="ghost" size="icon" className="h-7 w-7 sm:opacity-0 sm:group-hover:opacity-100" onClick={() => setForm({ open: true, editing: g })}><Pencil className="h-3.5 w-3.5" /></Button>
+                <Button variant="ghost" size="icon" className="h-7 w-7 sm:opacity-0 sm:group-hover:opacity-100" title="Editar meta" onClick={() => setForm({ open: true, editing: g })}><Pencil className="h-3.5 w-3.5" /></Button>
               </div>
               <div className="mt-4 flex items-end justify-between">
                 <p className="font-mono text-xl font-bold text-zinc-100">{formatCurrency(p.saved)}</p>
@@ -333,7 +333,7 @@ function ContributionDialog({ target, onClose, onSaved }: { target: { goal: Goal
     const v = parseMoney(amount);
     if (!(v > 0)) return toast({ title: "Informe o valor", variant: "destructive" });
     try {
-      await addContribution({ goal_id: target.goal.id, amount: v * target.sign, contribution_date: new Date().toISOString().slice(0, 10), note: note.trim() || null });
+      await addContribution({ goal_id: target.goal.id, amount: v * target.sign, contribution_date: todayISO(), note: note.trim() || null });
       toast({ title: target.sign > 0 ? "Valor guardado" : "Resgate registrado", variant: "success" });
       onSaved(); onClose();
     } catch (err) { toast({ title: "Erro", description: errorMessage(err), variant: "destructive" }); }
@@ -393,7 +393,7 @@ function ProjectionTab() {
     mes: formatMonthYearShort(r.competencia), Receitas: r.income, Despesas: r.expense, Saldo: r.balanceEnd,
   })), [rows]);
 
-  if (loading) return <LoadingBlock label="Calculando projeção..." />;
+  if (loading) return <LoadingBlock label="Calculando projeção…" />;
 
   return (
     <div className="space-y-4">

@@ -2,6 +2,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import type { User } from "@supabase/supabase-js";
+import { MotionConfig } from "framer-motion";
 import { supabase } from "@/lib/supabase";
 import { Sidebar } from "./Sidebar";
 import { BottomNav } from "./BottomNav";
@@ -54,6 +55,7 @@ export function ConditionalLayout({ children, initialUser }: ConditionalLayoutPr
   return (
     <ModulePrefsProvider userId={user?.id ?? null}>
       <FinanceRefsProvider userId={user?.id ?? null}>
+      <MotionConfig reducedMotion="user">
       <div className="flex min-h-screen w-full overflow-x-hidden">
         {/* Sidebar: visível apenas em desktop (md+) */}
         <div className="hidden md:flex">
@@ -66,6 +68,7 @@ export function ConditionalLayout({ children, initialUser }: ConditionalLayoutPr
         {/* Bottom nav: visível apenas em mobile */}
         <BottomNav user={user} />
       </div>
+      </MotionConfig>
       </FinanceRefsProvider>
     </ModulePrefsProvider>
   );

@@ -1,23 +1,25 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { motion } from "framer-motion";
-import { AlertCircle, CalendarClock, CreditCard as CardIcon, ArrowRight, Plus, Wallet } from "lucide-react";
+import { AlertCircle, CalendarClock, Check, CreditCard as CardIcon, ArrowRight, Handshake, Plus, Wallet } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { MonthNav, PageHeader, LoadingBlock } from "@/components/finance/MonthNav";
+import { MonthNav, PageHeader, LoadingBlock, errorMessage } from "@/components/finance/MonthNav";
 import { useFinanceRefs } from "@/components/finance/FinanceRefs";
 import { useMonthData } from "@/components/finance/useMonthData";
 import { CategoryBadge } from "@/components/finance/CategoryIcon";
 import { EntryForm, type EntryMode } from "@/components/finance/EntryForm";
-import { computeCardInvoices, spendingByCategory, summarizeMonth } from "@/lib/finance";
-import { shiftMonth } from "@/lib/finance-db";
+import { computeCardInvoices, debtStatus, spendingByCategory, summarizeMonth, type Lancamento } from "@/lib/finance";
+import { getDebts, getOverdueLancamentos, setLancamentoDone, shiftMonth } from "@/lib/finance-db";
+import { toast } from "@/lib/use-toast";
 import { CHART_COLORS, cn, formatCurrency, formatMonthYearShort, getCurrentCompetencia } from "@/lib/utils";
 
 export default function InicioPage() {
-  const { month, categories, cards } = useFinanceRefs();
+  const { month, categories, cards, ready } = useFinanceRefs();
   const { items, totals, loading, current, projectedEnd, reload } = useMonthData(month);
+  const [showAllOverdue, setShowAllOverdue] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
   const [formMode, setFormMode] = useState<EntryMode>("despesa");
 
@@ -29,7 +31,37 @@ export default function InicioPage() {
   const isCurrent = month === getCurrentCompetencia();
   const today = new Date().getDate();
   const pending = items.filter((l) => !l.done);
-  const overdue = isCurrent ? pending.filter((l) => l.day != null && l.day < today) : [];
+  const [olderOverdue, setOlderOverdue] = useState<Lancamento[]>([]);
+  const [debtSummary, setDebtSummary] = useState<{ receber: number; pagar: number } | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const loadExtras = useCallback(async () => {
+    if (!ready) return;
+    getOverdueLancamentos(getCurrentCompetencia()).then(setOlderOverdue).catch(() => setOlderOverdue([]));
+    getDebts().then(({ debts, payments }) => {
+      let receber = 0, pagar = 0;
+      for (const d of debts) {
+        const r = debtStatus(d, payments).remaining;
+        if (d.direction === "a_receber") receber += r; else pagar += r;
+      }
+      setDebtSummary({ receber, pagar });
+    }).catch(() => setDebtSummary(null));
+  }, [ready]);
+  useEffect(() => { loadExtras(); }, [loadExtras]);
+
+  async function markDone(l: Lancamento) {
+    setBusy(l.id);
+    try {
+      await setLancamentoDone(l, true);
+      toast({ title: l.kind === "receita" ? "Marcado como recebido" : "Marcado como pago", variant: "success" });
+      reload(); loadExtras();
+    } catch (err) { toast({ title: "Erro", description: errorMessage(err), variant: "destructive" }); }
+    finally { setBusy(null); }
+  }
+
+  const overdue = isCurrent
+    ? [...olderOverdue, ...pending.filter((l) => l.day != null && l.day < today)]
+    : [];
   const upcoming = isCurrent
     ? pending.filter((l) => l.day != null && l.day >= today && l.day <= today + 7)
     : pending.slice(0, 8);
@@ -42,8 +74,11 @@ export default function InicioPage() {
     });
   }, [totals, month]);
 
-  const healthText = { green: "Mês saudável", yellow: "Sobra apertada", red: "Gastando mais do que ganha" }[summary.health];
-  const healthCls = { green: "text-emerald-400 border-emerald-500/30 bg-emerald-500/5", yellow: "text-amber-400 border-amber-500/30 bg-amber-500/5", red: "text-red-400 border-red-500/30 bg-red-500/5" }[summary.health];
+  const emptyMonth = items.length === 0;
+  const healthText = emptyMonth ? "Nenhum lançamento neste mês ainda"
+    : { green: "Mês saudável", yellow: "Sobra apertada", red: "Gastando mais do que ganha" }[summary.health];
+  const healthCls = emptyMonth ? "text-zinc-500 border-zinc-700 bg-zinc-800/30"
+    : { green: "text-emerald-400 border-emerald-500/30 bg-emerald-500/5", yellow: "text-amber-400 border-amber-500/30 bg-amber-500/5", red: "text-red-400 border-red-500/30 bg-red-500/5" }[summary.health];
 
   function open(mode: EntryMode) { setFormMode(mode); setFormOpen(true); }
 
@@ -53,7 +88,7 @@ export default function InicioPage() {
         <MonthNav />
       </PageHeader>
 
-      {loading ? <LoadingBlock label="Carregando..." /> : (
+      {loading ? <LoadingBlock label="Carregando…" /> : (
         <>
           {/* Saldos */}
           <div className="grid gap-4 lg:grid-cols-3">
@@ -96,10 +131,21 @@ export default function InicioPage() {
               <CardContent className="space-y-1.5">
                 {overdue.length > 0 && (
                   <div className="mb-2 rounded-lg border border-red-500/30 bg-red-500/5 px-3 py-2">
-                    <p className="flex items-center gap-1.5 text-xs font-medium text-red-400"><AlertCircle className="h-3.5 w-3.5" />{overdue.length} atrasado{overdue.length > 1 && "s"}</p>
-                    {overdue.slice(0, 4).map((l) => (
-                      <p key={l.id} className="mt-1 flex justify-between text-xs text-zinc-400"><span className="truncate">dia {l.day} · {l.description}</span><span className="font-mono">{formatCurrency(l.amount)}</span></p>
+                    <p className="flex items-center gap-1.5 text-xs font-medium text-red-400"><AlertCircle className="h-3.5 w-3.5" />{overdue.length} atrasado{overdue.length > 1 && "s"} — já {overdue.length > 1 ? "foram resolvidos" : "foi resolvido"}? Toque no ✓</p>
+                    {(showAllOverdue ? overdue : overdue.slice(0, 5)).map((l) => (
+                      <div key={l.id} className="mt-1 flex items-center gap-2 text-xs text-zinc-400">
+                        <span className="min-w-0 flex-1 truncate">
+                          {l.competencia !== month ? formatMonthYearShort(l.competencia) : `dia ${l.day}`} · {l.description}
+                        </span>
+                        <span className={cn("font-mono", l.kind === "receita" ? "text-emerald-400/80" : "text-zinc-300")}>{l.kind === "receita" ? "+" : "−"}{formatCurrency(l.amount)}</span>
+                        <DoneButton l={l} busy={busy === l.id} onClick={() => markDone(l)} />
+                      </div>
                     ))}
+                    {overdue.length > 5 && (
+                      <button className="mt-1.5 text-[11px] text-red-300/80 hover:text-red-300" onClick={() => setShowAllOverdue((v) => !v)}>
+                        {showAllOverdue ? "mostrar menos" : `ver todos (${overdue.length})`}
+                      </button>
+                    )}
                   </div>
                 )}
                 {upcoming.length === 0 && overdue.length === 0 && <p className="py-6 text-center text-sm text-zinc-600">Nada pendente por aqui. 👌</p>}
@@ -111,6 +157,7 @@ export default function InicioPage() {
                       <span className="text-[11px] text-zinc-600">{l.day ? (isCurrent && l.day === today ? "hoje" : `dia ${l.day}`) : "sem dia"}</span>
                     </span>
                     <span className={cn("font-mono text-sm", l.kind === "receita" ? "text-emerald-400" : "text-purple-300")}>{l.kind === "receita" ? "+" : "−"}{formatCurrency(l.amount)}</span>
+                    <DoneButton l={l} busy={busy === l.id} onClick={() => markDone(l)} />
                   </div>
                 ))}
                 <Link href="/lancamentos" className="flex items-center justify-end gap-1 pt-1 text-xs text-zinc-500 hover:text-cyan-400">Ver todos os lançamentos <ArrowRight className="h-3 w-3" /></Link>
@@ -185,11 +232,34 @@ export default function InicioPage() {
               </CardContent>
             </Card>
           </div>
+
+          {debtSummary && (debtSummary.receber > 0 || debtSummary.pagar > 0) && (
+            <Link href="/dividas" className="block">
+              <Card className="transition-colors hover:border-zinc-700">
+                <CardContent className="flex flex-wrap items-center gap-x-6 gap-y-2 p-4">
+                  <span className="flex items-center gap-2 text-sm text-zinc-300"><Handshake className="h-4 w-4 text-orange-400" />Dívidas com pessoas</span>
+                  <span className="text-xs text-zinc-500">Me devem <span className="font-mono text-emerald-400">{formatCurrency(debtSummary.receber)}</span></span>
+                  <span className="text-xs text-zinc-500">Eu devo <span className="font-mono text-orange-400">{formatCurrency(debtSummary.pagar)}</span></span>
+                  <ArrowRight className="ml-auto h-4 w-4 text-zinc-600" />
+                </CardContent>
+              </Card>
+            </Link>
+          )}
         </>
       )}
 
       <EntryForm open={formOpen} onOpenChange={setFormOpen} competencia={month} initialMode={formMode} onSaved={reload} />
     </div>
+  );
+}
+
+function DoneButton({ l, busy, onClick }: { l: Lancamento; busy: boolean; onClick: () => void }) {
+  const label = l.kind === "receita" ? "Marcar como recebido" : "Marcar como pago";
+  return (
+    <button type="button" onClick={onClick} disabled={busy} aria-label={label} title={label}
+      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-zinc-700 text-zinc-500 transition-colors hover:border-emerald-500/60 hover:bg-emerald-500/10 hover:text-emerald-400 disabled:opacity-40">
+      <Check className="h-3.5 w-3.5" />
+    </button>
   );
 }
 
