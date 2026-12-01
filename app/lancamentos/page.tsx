@@ -19,7 +19,7 @@ import {
   setLancamentoDone, updateLancamento, type DescriptionHint, type LancamentoPatch,
 } from "@/lib/finance-db";
 import { summarizeMonth, type Kind, type Lancamento } from "@/lib/finance";
-import { cn, formatCurrency, getCurrentCompetencia, moneyToInput, parseMoney } from "@/lib/utils";
+import { cn, formatCurrency, formatMonthYear, getCurrentCompetencia, moneyToInput, parseMoney } from "@/lib/utils";
 import { toast } from "@/lib/use-toast";
 
 type Filter = "todos" | "receitas" | "despesas" | "fixos" | "diversos" | "cartao" | "parcelas" | "pendentes";
@@ -50,7 +50,7 @@ function matches(l: Lancamento, f: Filter): boolean {
 
 export default function LancamentosPage() {
   const { month, categories, categoriesOf, cards } = useFinanceRefs();
-  const { items, setItems, loading, error, reload, projectedEnd } = useMonthData(month);
+  const { items, setItems, loading, error, reload, projectedEnd, opening } = useMonthData(month);
 
   const [filter, setFilter] = useState<Filter>("todos");
   const [search, setSearch] = useState("");
@@ -138,6 +138,7 @@ export default function LancamentosPage() {
         <Kpi label="Sobra do mês" value={summary.monthResult} sub={summary.incomeTotal > 0 ? `${summary.savingsRate.toFixed(0)}% da receita` : "—"} tone={summary.monthResult >= 0 ? "cyan" : "red"} />
         <Kpi label="Saldo previsto no fim" value={projectedEnd} sub="contas + pendências até aqui" tone={projectedEnd >= 0 ? "cyan" : "red"} />
       </div>
+      <BalanceFlow month={month} opening={opening} received={summary.incomeReceived} paid={summary.expensePaid} projectedEnd={projectedEnd} />
 
       <QuickAdd month={month} onAdded={reload} categoriesOf={categoriesOf} onOpenFull={openNew} />
 
@@ -300,6 +301,26 @@ export default function LancamentosPage() {
 
 // ── Peças ────────────────────────────────────────────────────
 
+/** Extrato do mês: o saldo passa sozinho de um mês para o outro, como numa conta de banco. */
+function BalanceFlow({ month, opening, received, paid, projectedEnd }: { month: string; opening: number; received: number; paid: number; projectedEnd: number }) {
+  const now = opening + received - paid;
+  const money = (v: number, cls?: string) => <span className={cn("font-mono", cls ?? (v < 0 ? "text-red-400" : "text-zinc-200"))}>{formatCurrency(v)}</span>;
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-zinc-800/60 bg-zinc-900/30 px-4 py-2.5 text-xs text-zinc-500">
+      <span>Começou {formatMonthYear(month).split(" ")[0].toLowerCase()} com {money(opening)}</span>
+      <span className="text-zinc-700">→</span>
+      <span>entrou {money(received, "text-emerald-400")}</span>
+      <span className="text-zinc-700">·</span>
+      <span>saiu {money(paid, "text-purple-300")}</span>
+      <span className="text-zinc-700">→</span>
+      <span>agora {money(now)}</span>
+      <span className="ml-auto text-[11px] text-zinc-600" title="O que sobrar no fim do mês é o saldo inicial do mês seguinte — não precisa lançar de novo.">
+        sobra para o mês seguinte: {money(projectedEnd, projectedEnd < 0 ? "text-red-400" : "text-cyan-300")}
+      </span>
+    </div>
+  );
+}
+
 function Kpi({ label, value, sub, tone }: { label: string; value: number; sub: string; tone: "green" | "purple" | "cyan" | "red" }) {
   const color = { green: "text-emerald-400", purple: "text-purple-300", cyan: "text-cyan-300", red: "text-red-400" }[tone];
   return (
@@ -328,7 +349,9 @@ function OriginTag({ l, compact }: { l: Lancamento; compact?: boolean }) {
   if (l.origin === "parcela") return <span title="Compra parcelada" className="inline-flex shrink-0 items-center gap-0.5 font-mono text-[10px] text-fuchsia-400/80"><Layers className="h-3 w-3" />{l.installment_number}/{l.installment_total}</span>;
   if (l.origin === "emprestimo") {
     const loan = l.loan;
-    return <span title="Empréstimo a receber" className="inline-flex shrink-0 items-center gap-0.5 font-mono text-[10px] text-orange-400/80"><Handshake className="h-3 w-3" />{loan ? `${loan.total_installments - loan.remaining_installments + (l.done ? 0 : 1)}/${loan.total_installments}` : ""}</span>;
+    const label = loan ? `${loan.total_installments - loan.remaining_installments + (l.done ? 0 : 1)}/${loan.total_installments}`
+      : l.installment_number && l.installment_total ? `${l.installment_number}/${l.installment_total}` : "";
+    return <span title={l.debt_id ? "Parcela de dívida (veja em Dívidas)" : "Empréstimo a receber"} className="inline-flex shrink-0 items-center gap-0.5 font-mono text-[10px] text-orange-400/80"><Handshake className="h-3 w-3" />{label}</span>;
   }
   return null;
 }

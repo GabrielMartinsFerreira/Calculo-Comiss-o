@@ -11,10 +11,13 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { PageHeader, LoadingBlock, errorMessage } from "@/components/finance/MonthNav";
 import { useFinanceRefs } from "@/components/finance/FinanceRefs";
 import {
-  addDebtPayment, createDebt, deleteDebt, deleteDebtPayment, getActiveLoans, getDebts, updateDebt,
+  addDebtPayment, createDebt, deleteDebt, deleteDebtPayment, getActiveLoans, getDebts, setDebtParcelDone, shiftMonth, updateDebt,
 } from "@/lib/finance-db";
-import { debtStatus, debtsByPerson, type Debt, type DebtDirection, type DebtPayment, type PersonalLoan } from "@/lib/finance";
-import { cn, formatCurrency, formatDate, moneyToInput, parseMoney, todayISO } from "@/lib/utils";
+import {
+  debtStatus, debtsByPerson, splitInstallments,
+  type Debt, type DebtDirection, type DebtInstallment, type DebtPayment, type PersonalLoan,
+} from "@/lib/finance";
+import { cn, formatCurrency, formatDate, formatMonthYear, formatMonthYearShort, getCurrentCompetencia, moneyToInput, parseMoney, todayISO } from "@/lib/utils";
 import { toast } from "@/lib/use-toast";
 
 type Tab = "a_receber" | "a_pagar" | "pessoas" | "quitadas";
@@ -26,6 +29,8 @@ export default function DividasPage() {
   const { ready } = useFinanceRefs();
   const [debts, setDebts] = useState<Debt[]>([]);
   const [payments, setPayments] = useState<DebtPayment[]>([]);
+  const [installments, setInstallments] = useState<DebtInstallment[]>([]);
+  const [busyParcel, setBusyParcel] = useState<string | null>(null);
   const [loans, setLoans] = useState<PersonalLoan[]>([]);
   const [loading, setLoading] = useState(true);
   const [missingTable, setMissingTable] = useState(false);
@@ -37,7 +42,7 @@ export default function DividasPage() {
   const load = useCallback(async () => {
     try {
       const [r, l] = await Promise.all([getDebts(), getActiveLoans().catch(() => [] as PersonalLoan[])]);
-      setDebts(r.debts); setPayments(r.payments); setLoans(l);
+      setDebts(r.debts); setPayments(r.payments); setInstallments(r.installments); setLoans(l);
     } catch (err) {
       const code = (err as { code?: string })?.code;
       if (code === "PGRST205" || code === "42P01") setMissingTable(true);
@@ -46,13 +51,23 @@ export default function DividasPage() {
   }, []);
   useEffect(() => { if (ready) load(); }, [ready, load]);
 
-  const status = useMemo(() => new Map(debts.map((d) => [d.id, debtStatus(d, payments)])), [debts, payments]);
+  const status = useMemo(() => new Map(debts.map((d) => [d.id, debtStatus(d, payments, installments)])), [debts, payments, installments]);
   const open = debts.filter((d) => (status.get(d.id)?.remaining ?? 0) > 0);
   const loansTotal = loans.reduce((s, l) => s + Number(l.installment_amount) * l.remaining_installments, 0);
   const totalReceber = open.filter((d) => d.direction === "a_receber").reduce((s, d) => s + status.get(d.id)!.remaining, 0) + loansTotal;
   const totalPagar = open.filter((d) => d.direction === "a_pagar").reduce((s, d) => s + status.get(d.id)!.remaining, 0);
-  const people = useMemo(() => debtsByPerson(debts, payments).filter((p) => p.open > 0), [debts, payments]);
+  const people = useMemo(() => debtsByPerson(debts, payments, installments).filter((p) => p.open > 0), [debts, payments, installments]);
   const personNames = useMemo(() => [...new Set(debts.map((d) => d.person.trim()))].sort((a, b) => a.localeCompare(b, "pt-BR")), [debts]);
+
+  async function toggleParcel(p: DebtInstallment, done: boolean) {
+    setBusyParcel(p.id);
+    try {
+      await setDebtParcelDone(p, done);
+      if (done) toast({ title: `Parcela ${p.installment_number ?? ""}/${p.installment_total ?? ""} ${p.kind === "receita" ? "recebida" : "paga"}`, description: "Já entrou no saldo e em Lançamentos.", variant: "success" });
+      await load();
+    } catch (err) { toast({ title: "Erro", description: errorMessage(err), variant: "destructive" }); }
+    finally { setBusyParcel(null); }
+  }
 
   const list = tab === "quitadas"
     ? debts.filter((d) => (status.get(d.id)?.remaining ?? 0) === 0)
@@ -162,21 +177,31 @@ export default function DividasPage() {
                         initial={{ width: "0%" }} animate={{ width: `${s.percent}%` }} transition={{ duration: 1.2, ease: [0.34, 1.56, 0.64, 1] }} />
                     </div>
                     <div className="mt-2 flex items-center gap-2 text-[11px]">
-                      {s.overdue ? <Badge variant="destructive" className="gap-1"><AlertCircle className="h-3 w-3" />venceu {formatDate(d.due_date!)}</Badge>
+                      {s.parcels.length > 0 && s.remaining > 0 ? (
+                        <span className={cn(s.overdue ? "text-red-400" : "text-zinc-400")}>
+                          {s.overdue && <AlertCircle className="mr-1 inline h-3 w-3" />}
+                          {s.paidParcels}/{s.parcels.length} parcelas · próxima {s.nextParcel ? `${formatMonthYearShort(s.nextParcel.competencia)}${s.nextParcel.due_day ? ` dia ${s.nextParcel.due_day}` : ""} · ${formatCurrency(s.nextParcel.amount)}` : "—"}
+                        </span>
+                      ) : s.overdue && d.due_date ? <Badge variant="destructive" className="gap-1"><AlertCircle className="h-3 w-3" />venceu {formatDate(d.due_date)}</Badge>
                         : d.due_date && s.remaining > 0 ? <span className="text-zinc-500">vence {formatDate(d.due_date)}</span>
                           : s.remaining === 0 ? <span className="flex items-center gap-1 text-emerald-500"><CheckCircle2 className="h-3 w-3" />quitada</span>
                             : <span className="text-zinc-600">sem vencimento</span>}
-                      {s.paid > 0 && s.remaining > 0 && <span className="text-zinc-600">· já {receber ? "recebeu" : "pagou"} {formatCurrency(s.paid)}</span>}
+                      {s.paid > 0 && s.remaining > 0 && s.parcels.length === 0 && <span className="text-zinc-600">· já {receber ? "recebeu" : "pagou"} {formatCurrency(s.paid)}</span>}
                     </div>
                     <div className="mt-3 grid grid-cols-2 gap-1.5">
-                      {s.remaining > 0
+                      {s.remaining > 0 && s.nextParcel
+                        ? <Button size="sm" variant={receber ? "neon" : "default"} className="gap-1" disabled={busyParcel === s.nextParcel.id}
+                            onClick={() => toggleParcel(s.nextParcel!, true)}>
+                            <CheckCircle2 className="h-3 w-3" />{receber ? "Recebi" : "Paguei"} {s.nextParcel.installment_number}/{s.nextParcel.installment_total}
+                          </Button>
+                        : s.remaining > 0
                         ? <Button size="sm" variant={receber ? "neon" : "default"} className="gap-1" onClick={() => setPaying(d)}>
                             <Plus className="h-3 w-3" />{receber ? "Recebi" : "Paguei"}
                           </Button>
                         : <Button size="sm" variant="outline" onClick={async () => {
                             try { await updateDebt(d.id, { settled: false }); load(); } catch (err) { toast({ title: "Erro", description: errorMessage(err), variant: "destructive" }); }
                           }}>Reabrir</Button>}
-                      <Button size="sm" variant="ghost" className="gap-1" onClick={() => setHistory(d)}><History className="h-3 w-3" />Histórico</Button>
+                      <Button size="sm" variant="ghost" className="gap-1" onClick={() => setHistory(d)}><History className="h-3 w-3" />{s.parcels.length > 0 ? "Parcelas" : "Histórico"}</Button>
                     </div>
                   </motion.div>
                 );
@@ -201,7 +226,7 @@ export default function DividasPage() {
 
       <DebtForm state={form} personNames={personNames} onClose={() => setForm((f) => ({ ...f, open: false, editing: null }))} onSaved={load}
         onDelete={async (d) => {
-          if (!window.confirm(`Excluir a dívida com ${d.person}? Os lançamentos gerados por ela (empréstimo e pagamentos) também serão apagados.`)) return;
+          if (!window.confirm(`Excluir a dívida com ${d.person}? Os lançamentos gerados por ela (empréstimo, parcelas e pagamentos) também serão apagados.`)) return;
           try { await deleteDebt(d, payments); toast({ title: "Dívida excluída", variant: "success" }); load(); }
           catch (err) { toast({ title: "Erro", description: errorMessage(err), variant: "destructive" }); }
         }} />
@@ -209,8 +234,17 @@ export default function DividasPage() {
         onClose={() => setPaying(null)} onSaved={load} />
       <Dialog open={!!history} onOpenChange={(o) => { if (!o) setHistory(null); }}>
         <DialogContent className="sm:max-w-sm bg-zinc-900 border-zinc-800">
-          <DialogHeader><DialogTitle className="text-zinc-100">{history?.person} — pagamentos</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle className="text-zinc-100">{history?.person} — {installments.some((p) => p.debt_id === history?.id) ? "parcelas" : "pagamentos"}</DialogTitle></DialogHeader>
           <div className="max-h-80 space-y-1.5 overflow-y-auto">
+            {history && status.get(history.id)?.parcels.map((p) => (
+              <label key={p.id} className="flex cursor-pointer items-center gap-2.5 rounded-lg px-1 py-1 text-sm hover:bg-zinc-800/40">
+                <input type="checkbox" className="h-4 w-4 accent-emerald-500" checked={p.done} disabled={busyParcel === p.id}
+                  onChange={(e) => toggleParcel(p, e.target.checked)} />
+                <span className="font-mono text-xs text-zinc-500">{p.installment_number}/{p.installment_total}</span>
+                <span className="flex-1 text-xs capitalize text-zinc-400">{formatMonthYear(p.competencia)}{p.due_day ? ` · dia ${p.due_day}` : ""}</span>
+                <span className={cn("font-mono text-xs", p.done ? "text-emerald-400" : "text-zinc-300")}>{formatCurrency(p.amount)}</span>
+              </label>
+            ))}
             {payments.filter((p) => p.debt_id === history?.id).map((p) => (
               <div key={p.id} className="flex items-center gap-2 text-sm">
                 <span className="font-mono text-xs text-zinc-500">{formatDate(p.paid_on)}</span>
@@ -222,7 +256,7 @@ export default function DividasPage() {
                 }}><Trash2 className="h-3.5 w-3.5" /></button>
               </div>
             ))}
-            {payments.filter((p) => p.debt_id === history?.id).length === 0 && <p className="py-4 text-center text-xs text-zinc-600">Nenhum pagamento ainda.</p>}
+            {payments.filter((p) => p.debt_id === history?.id).length === 0 && !installments.some((p) => p.debt_id === history?.id) && <p className="py-4 text-center text-xs text-zinc-600">Nenhum pagamento ainda.</p>}
           </div>
         </DialogContent>
       </Dialog>
@@ -258,7 +292,11 @@ function DebtForm({ state, personNames, onClose, onSaved, onDelete }: {
 }) {
   const { accounts, defaultAccount } = useFinanceRefs();
   const e = state.editing;
-  const blank = { direction: state.direction, person: "", description: "", amount: "", date: todayISO(), due: "", move: true, account: "" };
+  const { month: selectedMonth } = useFinanceRefs();
+  const blank = {
+    direction: state.direction, person: "", description: "", amount: "", date: todayISO(), due: "", move: true, account: "",
+    parcels: "1", valueIs: "total" as "total" | "parcela", firstMonth: shiftMonth(getCurrentCompetencia(), 1), day: "",
+  };
   const [f, setF] = useState(blank);
   const [saving, setSaving] = useState(false);
 
@@ -267,10 +305,16 @@ function DebtForm({ state, personNames, onClose, onSaved, onDelete }: {
     setF(e ? {
       direction: e.direction, person: e.person, description: e.description ?? "", amount: moneyToInput(Number(e.amount)),
       date: e.debt_date, due: e.due_date ?? "", move: false, account: "",
-    } : { ...blank, account: defaultAccount?.id ?? "" });
+      parcels: String(e.installments ?? 1), valueIs: "total", firstMonth: blank.firstMonth, day: "",
+    } : { ...blank, account: defaultAccount?.id ?? "", firstMonth: selectedMonth > getCurrentCompetencia() ? selectedMonth : blank.firstMonth });
   }, [state.open, e?.id, state.direction]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const receber = f.direction === "a_receber";
+  const nParcels = Math.max(1, Math.min(120, parseInt(f.parcels) || 1));
+  const typed = parseMoney(f.amount);
+  const total = nParcels > 1 && f.valueIs === "parcela" ? Math.round(typed * nParcels * 100) / 100 : typed;
+  const preview = nParcels > 1 && total > 0 ? splitInstallments(total, nParcels) : [];
+  const monthOptions = Array.from({ length: 25 }, (_, i) => shiftMonth(getCurrentCompetencia(), i - 12));
 
   async function submit(ev: React.FormEvent) {
     ev.preventDefault();
@@ -279,11 +323,18 @@ function DebtForm({ state, personNames, onClose, onSaved, onDelete }: {
     try {
       const payload = {
         direction: f.direction, person: f.person.trim(), description: f.description.trim() || null,
-        amount: parseMoney(f.amount), debt_date: f.date, due_date: f.due || null,
+        amount: e ? typed : total, debt_date: f.date, due_date: !e && nParcels > 1 ? null : f.due || null,
       };
+      const day = f.day ? parseInt(f.day) : null;
+      if (day !== null && (isNaN(day) || day < 1 || day > 31)) throw new Error("Dia entre 1 e 31");
       if (e) await updateDebt(e.id, payload);
-      else await createDebt(payload, f.move, f.account || null);
-      toast({ title: e ? "Dívida atualizada" : "Dívida registrada", variant: "success" });
+      else await createDebt({ ...payload, installments: nParcels }, f.move, f.account || null,
+        nParcels > 1 ? { firstMonth: f.firstMonth, day } : undefined);
+      toast({
+        title: e ? "Dívida atualizada" : "Dívida registrada",
+        description: !e && nParcels > 1 ? `${nParcels} parcelas lançadas a partir de ${formatMonthYear(f.firstMonth)} — é só marcar cada uma como ${receber ? "recebida" : "paga"}.` : undefined,
+        variant: "success",
+      });
       onSaved(); onClose();
     } catch (err) { toast({ title: "Erro", description: errorMessage(err), variant: "destructive" }); }
     finally { setSaving(false); }
@@ -311,20 +362,58 @@ function DebtForm({ state, personNames, onClose, onSaved, onDelete }: {
           </div>
           <Input value={f.description} onChange={(x) => setF({ ...f, description: x.target.value })} placeholder="Do que é? (opcional) — ex.: almoço, conserto do carro" maxLength={200} />
           <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5"><Label className="text-xs text-zinc-400">Valor (R$)</Label>
+            <div className="space-y-1.5"><Label className="text-xs text-zinc-400">{!e && nParcels > 1 && f.valueIs === "parcela" ? "Valor de cada parcela (R$)" : "Valor total (R$)"}</Label>
               <Input value={f.amount} onChange={(x) => setF({ ...f, amount: x.target.value })} inputMode="decimal" placeholder="0,00" className="font-mono" required /></div>
             <div className="space-y-1.5"><Label className="text-xs text-zinc-400">Data</Label>
               <Input type="date" value={f.date} onChange={(x) => setF({ ...f, date: x.target.value })} required /></div>
           </div>
-          <div className="space-y-1.5"><Label className="text-xs text-zinc-400">Combinou de pagar até (opcional)</Label>
-            <Input type="date" value={f.due} onChange={(x) => setF({ ...f, due: x.target.value })} /></div>
+          {!e && (
+            <div className="grid gap-3 rounded-lg border border-zinc-800 bg-zinc-900/40 p-3">
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5"><Label className="text-xs text-zinc-400">Parcelas</Label>
+                  <Input type="number" min={1} max={120} value={f.parcels} onChange={(x) => setF({ ...f, parcels: x.target.value })} className="font-mono" /></div>
+                {nParcels > 1 && (
+                  <div className="space-y-1.5"><Label className="text-xs text-zinc-400">O valor digitado é</Label>
+                    <select className={selectCls} value={f.valueIs} onChange={(x) => setF({ ...f, valueIs: x.target.value as "total" | "parcela" })}>
+                      <option value="total">o total</option>
+                      <option value="parcela">de cada parcela</option>
+                    </select></div>
+                )}
+              </div>
+              {nParcels > 1 && (
+                <>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1.5"><Label className="text-xs text-zinc-400">1ª parcela em</Label>
+                      <select className={cn(selectCls, "capitalize")} value={f.firstMonth} onChange={(x) => setF({ ...f, firstMonth: x.target.value })}>
+                        {monthOptions.map((m) => <option key={m} value={m}>{formatMonthYear(m)}</option>)}
+                      </select></div>
+                    <div className="space-y-1.5"><Label className="text-xs text-zinc-400">Todo dia</Label>
+                      <Input type="number" min={1} max={31} value={f.day} onChange={(x) => setF({ ...f, day: x.target.value })} placeholder="Ex: 10" className="font-mono" /></div>
+                  </div>
+                  {preview.length > 0 && (
+                    <p className="text-[11px] text-zinc-500">
+                      {nParcels}× <span className="font-mono text-zinc-300">{formatCurrency(preview[0])}</span>
+                      {preview[preview.length - 1] !== preview[0] && <> (última {formatCurrency(preview[preview.length - 1])})</>}
+                      {" "}= <span className="font-mono text-zinc-300">{formatCurrency(total)}</span> · de {formatMonthYearShort(f.firstMonth)} a {formatMonthYearShort(shiftMonth(f.firstMonth, nParcels - 1))}.
+                      {" "}Cada parcela aparece em Lançamentos {receber ? "a receber" : "a pagar"}.
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+          {e && (e.installments ?? 1) > 1 && <p className="text-[11px] text-zinc-500">Dívida em {e.installments} parcelas — para mudar o valor de uma parcela, edite-a em Lançamentos.</p>}
+          {(e ? (e.installments ?? 1) <= 1 : nParcels <= 1) && (
+            <div className="space-y-1.5"><Label className="text-xs text-zinc-400">Combinou de pagar até (opcional)</Label>
+              <Input type="date" value={f.due} onChange={(x) => setF({ ...f, due: x.target.value })} /></div>
+          )}
 
           {!e && (
             <div className="rounded-lg border border-zinc-800 bg-zinc-900/40 p-3">
               <label className="flex items-start gap-2 text-sm text-zinc-300">
                 <input type="checkbox" className="mt-0.5 accent-cyan-500" checked={f.move} onChange={(x) => setF({ ...f, move: x.target.checked })} />
                 <span>{receber ? "O dinheiro saiu da minha conta (emprestei agora)" : "O dinheiro entrou na minha conta (peguei emprestado agora)"}
-                  <span className="block text-[11px] text-zinc-600">Desmarque se é uma dívida antiga ou que não passou pela sua conta (ex.: rachou uma conta).</span></span>
+                  <span className="block text-[11px] text-zinc-600">Desmarque se é uma dívida antiga ou que não passou pela sua conta (ex.: rachou uma conta, usou o cartão de alguém).</span></span>
               </label>
               {f.move && accounts.length > 1 && (
                 <select className={cn(selectCls, "mt-2")} value={f.account} onChange={(x) => setF({ ...f, account: x.target.value })}>

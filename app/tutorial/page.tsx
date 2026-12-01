@@ -19,7 +19,7 @@ const SECTIONS: Section[] = [
   {
     key: "inicio", label: "Começando", icon: Rocket, href: "/contas",
     steps: [
-      { title: "1. Acerte o saldo das contas", body: "Em Contas, crie suas contas (Nubank, Inter, carteira...) dizendo quanto tem hoje em cada uma. Depois disso o app calcula o saldo sozinho." },
+      { title: "1. Acerte o saldo das contas", body: "Em Contas, crie suas contas (Nubank, Inter, carteira...) e use ⚖ Ajustar saldo com quanto tem hoje em cada uma. Faça isso UMA vez: o que você marca como pago sai do saldo e o que sobra passa sozinho para o mês seguinte — não lance o saldo como receita todo mês." },
       { title: "2. Cadastre seus fixos", body: "Em Fixos, coloque salário, aluguel, internet, academia, streaming... Eles aparecem sozinhos em todo mês novo — não existe mais \"inicializar mês\"." },
       { title: "3. Lance o dia a dia", body: "Em Lançamentos, use a barra de lançamento rápido: descrição + valor + Enter. O app lembra a categoria de descrições que você já usou." },
       { title: "4. Marque o que pagou/recebeu", body: "Clique na bolinha ✓ de cada linha. Só o que está marcado entra no saldo real; o resto entra no saldo previsto." },
@@ -62,6 +62,7 @@ const SECTIONS: Section[] = [
       { title: "Alguém te deve", body: "Toque em \"Me devem\", diga quem é e o valor. Se o dinheiro saiu da sua conta agora (você emprestou), deixe a opção marcada e o saldo já desconta." },
       { title: "Você deve a alguém", body: "Toque em \"Eu devo\". Se pegou o dinheiro emprestado agora, marque que ele entrou na conta." },
       { title: "Pagamentos aos poucos", body: "Use \"Recebi\" ou \"Paguei\" com qualquer valor — o app mostra quanto falta e quita sozinho quando chega no total. Cada pagamento entra no saldo da conta." },
+      { title: "Parcelado", body: "Ex.: Barbara te emprestou o cartão, R$ 500 em 12×. Coloque 12 em Parcelas: o app cria uma parcela por mês em Lançamentos. Cada mês é só tocar em \"Paguei 3/12\" (aqui ou em Lançamentos) que ele desconta do que falta." },
       { title: "Por pessoa", body: "A aba Por pessoa junta tudo: se o João te deve R$ 100 e você deve R$ 30 a ele, mostra o líquido de R$ 70." },
     ],
     tip: "Coloque a data combinada: dívidas vencidas ficam destacadas em vermelho.",

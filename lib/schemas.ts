@@ -40,6 +40,9 @@ export const IncomeEntryInsertSchema = z.object({
   account_id: uuid.nullable().optional(),
   template_id: uuid.nullable().optional(),
   loan_id: uuid.nullable().optional(),
+  debt_id: uuid.nullable().optional(),
+  installment_number: z.number().int().positive().nullable().optional(),
+  installment_total: z.number().int().positive().nullable().optional(),
   external_id: z.string().max(200).nullable().optional(),
 }).strict();
 export const IncomeEntryUpdateSchema = IncomeEntryInsertSchema.partial();
@@ -61,6 +64,7 @@ export const ExpenseEntryInsertSchema = z.object({
   purchase_id: uuid.nullable().optional(),
   installment_number: z.number().int().positive().nullable().optional(),
   installment_total: z.number().int().positive().nullable().optional(),
+  debt_id: uuid.nullable().optional(),
   external_id: z.string().max(200).nullable().optional(),
 }).strict();
 export const ExpenseEntryUpdateSchema = ExpenseEntryInsertSchema.partial();
@@ -190,6 +194,7 @@ export const DebtSchema = z.object({
   debt_date: dateStr,
   due_date: dateStr.nullable(),
   settled: z.boolean().optional(),
+  installments: z.number().int().min(1).max(120, "Máximo de 120 parcelas").optional(),
 }).strict();
 export const DebtUpdateSchema = DebtSchema.partial();
 

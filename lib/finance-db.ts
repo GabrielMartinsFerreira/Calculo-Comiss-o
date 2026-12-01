@@ -5,7 +5,7 @@ import {
   type Account, type BudgetCategory, type Category, type CreditCard, type ExpenseEntry, type Goal,
   type GoalContribution, type IncomeEntry, type InstallmentPurchase, type Kind, type Lancamento,
   type MonthlyTotals, type PaymentMethod, type PersonalLoan, type RecurringTemplate, type Transfer,
-  type Debt, type DebtPayment,
+  type Debt, type DebtInstallment, type DebtPayment,
 } from "./finance";
 import {
   DebtSchema, DebtUpdateSchema, DebtPaymentSchema,
@@ -856,24 +856,60 @@ async function createRealizedEntry(opts: {
   return (await createExpense({ ...base, status: "Pago", payment_method: "Pix" })).id;
 }
 
-export async function getDebts(): Promise<{ debts: Debt[]; payments: DebtPayment[] }> {
-  const [d, p] = await Promise.all([
+export async function getDebts(): Promise<{ debts: Debt[]; payments: DebtPayment[]; installments: DebtInstallment[] }> {
+  const cols = "id, debt_id, competencia, amount, status, installment_number, installment_total, due_day";
+  const [d, p, inc, exp] = await Promise.all([
     supabase.from("debts").select("*").order("settled").order("debt_date", { ascending: false }),
     supabase.from("debt_payments").select("*").order("paid_on", { ascending: false }),
+    supabase.from("income_entries").select(cols).not("debt_id", "is", null),
+    supabase.from("expense_entries").select(cols).not("debt_id", "is", null),
   ]);
   if (d.error) throw d.error;
   if (p.error) throw p.error;
-  return { debts: (d.data ?? []) as Debt[], payments: (p.data ?? []) as DebtPayment[] };
+  // Sem a migração 016 (coluna debt_id) as parcelas simplesmente não existem ainda.
+  type Row = { id: string; debt_id: string; competencia: string; amount: number; status: string; installment_number: number | null; installment_total: number | null; due_day: number | null };
+  const map = (rows: Row[] | null, kind: Kind): DebtInstallment[] => (rows ?? []).map((r) => ({
+    id: r.id, kind, debt_id: r.debt_id, competencia: r.competencia, amount: Number(r.amount),
+    done: r.status === (kind === "receita" ? "Recebido" : "Pago"),
+    installment_number: r.installment_number, installment_total: r.installment_total, due_day: r.due_day,
+  }));
+  const installments = [
+    ...(inc.error ? [] : map(inc.data as Row[] | null, "receita")),
+    ...(exp.error ? [] : map(exp.data as Row[] | null, "despesa")),
+  ];
+  return { debts: (d.data ?? []) as Debt[], payments: (p.data ?? []) as DebtPayment[], installments };
+}
+
+/** Marca uma parcela de dívida como paga/recebida (ou desfaz). */
+export async function setDebtParcelDone(parcel: DebtInstallment, done: boolean): Promise<void> {
+  if (parcel.kind === "receita") return updateIncome(parcel.id, { status: done ? "Recebido" : "Pendente" });
+  return updateExpense(parcel.id, { status: done ? "Pago" : "Pendente" });
+}
+
+export interface DebtSchedule {
+  /** Mês da 1ª parcela (yyyy-MM-01). */
+  firstMonth: string;
+  /** Dia de vencimento das parcelas. */
+  day: number | null;
 }
 
 /**
  * Cria a dívida. `moveMoney` = o dinheiro mexeu na conta agora
  * (emprestei → sai como despesa; peguei emprestado → entra como receita).
  */
-export async function createDebt(input: DebtInsert, moveMoney: boolean, accountId: string | null): Promise<void> {
+export async function createDebt(input: DebtInsert, moveMoney: boolean, accountId: string | null, schedule?: DebtSchedule): Promise<void> {
   const v = parseOrThrow(DebtSchema, input);
-  const { data, error } = await supabase.from("debts").insert(v).select().single<Debt>();
+  const n = v.installments ?? 1;
+  const { data, error } = await supabase.from("debts").insert(n > 1 ? v : { ...v, installments: undefined }).select().single<Debt>();
   if (error) throw error;
+  if (n > 1 && schedule) {
+    try {
+      await createDebtParcels(data, n, schedule, accountId);
+    } catch (e) {
+      await supabase.from("debts").delete().eq("id", data.id);
+      throw e;
+    }
+  }
   if (!moveMoney) return;
   try {
     const receber = v.direction === "a_receber";
@@ -895,6 +931,28 @@ export async function getActiveLoans(): Promise<PersonalLoan[]> {
   const { data, error } = await supabase.from("personal_loans").select("*").eq("status", "Ativo").order("created_at");
   if (error) throw error;
   return (data ?? []) as PersonalLoan[];
+}
+
+/** Gera as N parcelas pendentes (receita se me devem, despesa se eu devo), uma por mês. */
+async function createDebtParcels(debt: Debt, n: number, schedule: DebtSchedule, accountId: string | null): Promise<void> {
+  const amounts = splitInstallments(Number(debt.amount), n);
+  const label = debt.description ? `${debt.person} · ${debt.description}` : debt.person;
+  const receber = debt.direction === "a_receber";
+  const rows = amounts.map((amount, i) => ({
+    competencia: shiftMonth(schedule.firstMonth, i),
+    description: label.slice(0, 200), category: "Empréstimo", type: "Variável" as const,
+    amount, due_day: schedule.day, account_id: accountId,
+    debt_id: debt.id, installment_number: i + 1, installment_total: n,
+  }));
+  if (receber) {
+    const validated = rows.map((r) => parseOrThrow(IncomeEntryInsertSchema, { ...r, status: "Pendente" }));
+    const { error } = await supabase.from("income_entries").insert(validated);
+    if (error) throw error;
+  } else {
+    const validated = rows.map((r) => parseOrThrow(ExpenseEntryInsertSchema, { ...r, status: "Pendente", payment_method: "Pix" }));
+    const { error } = await supabase.from("expense_entries").insert(validated);
+    if (error) throw error;
+  }
 }
 
 export async function updateDebt(id: string, patch: Partial<DebtInsert>): Promise<void> {

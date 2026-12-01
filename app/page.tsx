@@ -38,10 +38,10 @@ export default function InicioPage() {
   const loadExtras = useCallback(async () => {
     if (!ready) return;
     getOverdueLancamentos(getCurrentCompetencia()).then(setOlderOverdue).catch(() => setOlderOverdue([]));
-    getDebts().then(({ debts, payments }) => {
+    getDebts().then(({ debts, payments, installments }) => {
       let receber = 0, pagar = 0;
       for (const d of debts) {
-        const r = debtStatus(d, payments).remaining;
+        const r = debtStatus(d, payments, installments).remaining;
         if (d.direction === "a_receber") receber += r; else pagar += r;
       }
       setDebtSummary({ receber, pagar });

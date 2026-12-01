@@ -50,6 +50,9 @@ export interface IncomeEntry {
   account_id: string | null;
   template_id: string | null;
   loan_id: string | null;
+  debt_id?: string | null;
+  installment_number?: number | null;
+  installment_total?: number | null;
   external_id: string | null;
   personal_loans?: PersonalLoan | null;
   created_at: string;
@@ -72,6 +75,7 @@ export interface ExpenseEntry {
   purchase_id: string | null;
   installment_number: number | null;
   installment_total: number | null;
+  debt_id?: string | null;
   external_id: string | null;
   created_at: string;
   updated_at: string;
@@ -207,6 +211,7 @@ export interface Lancamento {
   installment_total: number | null;
   loan_id: string | null;
   loan?: PersonalLoan | null;
+  debt_id: string | null;
   origin: EntryOrigin;
 }
 
@@ -216,9 +221,10 @@ export function incomeToLancamento(i: IncomeEntry): Lancamento {
     category: i.category, amount: Number(i.amount), day: i.due_day,
     done: i.status === "Recebido", status: i.status,
     payment_method: null, credit_card_id: null, account_id: i.account_id,
-    template_id: i.template_id, purchase_id: null, installment_number: null, installment_total: null,
-    loan_id: i.loan_id, loan: i.personal_loans ?? null,
-    origin: i.loan_id ? "emprestimo" : i.template_id ? "fixo" : "avulso",
+    template_id: i.template_id, purchase_id: null,
+    installment_number: i.installment_number ?? null, installment_total: i.installment_total ?? null,
+    loan_id: i.loan_id, loan: i.personal_loans ?? null, debt_id: i.debt_id ?? null,
+    origin: i.loan_id || i.debt_id ? "emprestimo" : i.template_id ? "fixo" : "avulso",
   };
 }
 
@@ -230,7 +236,8 @@ export function expenseToLancamento(e: ExpenseEntry): Lancamento {
     payment_method: e.payment_method, credit_card_id: e.credit_card_id, account_id: e.account_id,
     template_id: e.template_id, purchase_id: e.purchase_id,
     installment_number: e.installment_number, installment_total: e.installment_total,
-    loan_id: null, origin: e.purchase_id ? "parcela" : e.template_id ? "fixo" : "avulso",
+    loan_id: null, debt_id: e.debt_id ?? null,
+    origin: e.debt_id ? "emprestimo" : e.purchase_id ? "parcela" : e.template_id ? "fixo" : "avulso",
   };
 }
 
@@ -466,6 +473,7 @@ export interface Debt {
   debt_date: string;
   due_date: string | null;
   settled: boolean;
+  installments: number;
   origin_income_id: string | null;
   origin_expense_id: string | null;
   created_at: string;
@@ -481,30 +489,55 @@ export interface DebtPayment {
   expense_entry_id: string | null;
 }
 
+/** Parcela de dívida (lançamento com debt_id). */
+export interface DebtInstallment {
+  id: string;
+  kind: Kind;
+  debt_id: string;
+  competencia: string;
+  amount: number;
+  done: boolean;
+  installment_number: number | null;
+  installment_total: number | null;
+  due_day: number | null;
+}
+
 export interface DebtStatus {
   paid: number;
   remaining: number;
   percent: number;
   overdue: boolean;
+  /** Parcelas (se a dívida for parcelada). */
+  parcels: DebtInstallment[];
+  paidParcels: number;
+  nextParcel: DebtInstallment | null;
 }
 
-export function debtStatus(debt: Debt, payments: DebtPayment[], today = new Date()): DebtStatus {
-  const paid = payments.filter((p) => p.debt_id === debt.id).reduce((s, p) => s + Number(p.amount), 0);
+export function debtStatus(debt: Debt, payments: DebtPayment[], installments: DebtInstallment[] = [], today = new Date()): DebtStatus {
+  const parcels = installments.filter((p) => p.debt_id === debt.id)
+    .sort((a, b) => a.competencia.localeCompare(b.competencia) || (a.installment_number ?? 0) - (b.installment_number ?? 0));
+  const paidParcels = parcels.filter((p) => p.done);
+  const paid = payments.filter((p) => p.debt_id === debt.id).reduce((s, p) => s + Number(p.amount), 0)
+    + paidParcels.reduce((s, p) => s + Number(p.amount), 0);
+  const nextParcel = parcels.find((p) => !p.done) ?? null;
   const total = Number(debt.amount);
   const remaining = debt.settled ? 0 : Math.max(0, Math.round((total - paid) * 100) / 100);
   const percent = total > 0 ? Math.min(100, (paid / total) * 100) : 0;
   const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
-  const overdue = remaining > 0 && !!debt.due_date && debt.due_date < todayStr;
-  return { paid, remaining, percent: debt.settled ? 100 : percent, overdue };
+  const thisMonth = todayStr.slice(0, 7) + "-01";
+  const parcelLate = !!nextParcel && (nextParcel.competencia < thisMonth
+    || (nextParcel.competencia === thisMonth && nextParcel.due_day != null && nextParcel.due_day < today.getDate()));
+  const overdue = remaining > 0 && ((!!debt.due_date && debt.due_date < todayStr) || parcelLate);
+  return { paid, remaining, percent: debt.settled ? 100 : percent, overdue, parcels, paidParcels: paidParcels.length, nextParcel };
 }
 
 /** Saldo por pessoa: quanto ela me deve (positivo) ou eu devo a ela (negativo). */
-export function debtsByPerson(debts: Debt[], payments: DebtPayment[]): { person: string; aReceber: number; aPagar: number; net: number; open: number }[] {
+export function debtsByPerson(debts: Debt[], payments: DebtPayment[], installments: DebtInstallment[] = []): { person: string; aReceber: number; aPagar: number; net: number; open: number }[] {
   const map = new Map<string, { person: string; aReceber: number; aPagar: number; net: number; open: number }>();
   for (const d of debts) {
     const key = d.person.trim().toLowerCase();
     const row = map.get(key) ?? { person: d.person.trim(), aReceber: 0, aPagar: 0, net: 0, open: 0 };
-    const { remaining } = debtStatus(d, payments);
+    const { remaining } = debtStatus(d, payments, installments);
     if (d.direction === "a_receber") row.aReceber += remaining; else row.aPagar += remaining;
     if (remaining > 0) row.open += 1;
     row.net = row.aReceber - row.aPagar;

@@ -65,6 +65,8 @@ funções `get_monthly_totals()` e `get_account_movements()`. Roda numa transaç
 Foi validada com PGlite (Postgres WASM) rodando 001→014 sobre uma cópia dos dados reais.
 **`015_dividas.sql`** — `debts` + `debt_payments` (quem me deve / a quem eu devo), categoria de despesa
 "Empréstimo" e correção do `start_month` dos fixos migrados (a 014 usou `now()` em UTC → ficaram em dez/26).
+**`016_dividas_parceladas.sql`** — `debts.installments` + `debt_id` (ON DELETE CASCADE) em receitas/despesas e
+`installment_number/total` em receitas: dívida parcelada gera 1 lançamento pendente por mês.
 
 > ⚠️ **Lição (fuso):** o Postgres do Supabase roda em **UTC**. Nunca use `now()`/`current_date` para
 > decidir competência numa migração; no front, nunca `new Date().toISOString().slice(0,10)` para "hoje"
@@ -256,7 +258,7 @@ Competência = 1º dia do mês (`yyyy-MM-01`). Valores `numeric(12,2)`. Todas as
 | `budget_settings` / `budget_categories` | Orçamento por categoria/mês | herdado automaticamente do último mês com orçamento |
 | `credit_cards` | Cartões | fatura calculada em runtime (`computeCardInvoices`) |
 | `personal_loans` | Empréstimo parcelado antigo (legado) | parcela = receita com `loan_id`; ao receber, gera a do mês seguinte. Aparece em Dívidas → "Me devem" |
-| `debts` / `debt_payments` | Dívidas com pessoas | `direction` a_receber/a_pagar, `person`, `amount`, `due_date`, `settled`. Cada pagamento gera um lançamento **já realizado** (categoria "Empréstimo") ligado por `income_entry_id`/`expense_entry_id`; `origin_*_id` = o dinheiro que saiu/entrou no dia da dívida (opcional). Excluir a dívida apaga esses lançamentos |
+| `debts` / `debt_payments` | Dívidas com pessoas | `direction` a_receber/a_pagar, `person`, `amount`, `due_date`, `settled`. Cada pagamento gera um lançamento **já realizado** (categoria "Empréstimo") ligado por `income_entry_id`/`expense_entry_id`; `origin_*_id` = o dinheiro que saiu/entrou no dia da dívida (opcional). Excluir a dívida apaga esses lançamentos. **Parcelada** (`installments` > 1): gera N lançamentos pendentes com `debt_id` (origin `emprestimo`); pago = Σ pagamentos + Σ parcelas marcadas (`debtStatus`) |
 | `user_preferences` | JSONB por conta | reservado para flags futuras |
 | `subscriptions` | SaaS (dormente) | ver "SaaS / Stripe" |
 
@@ -287,6 +289,8 @@ gerador usa `upsert(..., { ignoreDuplicates: true })`, então chamadas simultân
 - Saldo previsto ao fim do mês M = saldo realizado + pendências (a receber − a pagar) de todos os meses ≤ M.
 - `get_monthly_totals()` (SQL) devolve por mês: total/recebido de receitas e total/pago de despesas.
 - "Ajustar saldo" (Contas) altera só o `initial_balance` para o saldo bater com o banco.
+- O saldo **passa sozinho de um mês para o outro** (`openingBalance`); Lançamentos mostra o "extrato" do mês
+  (`BalanceFlow`: começou com → entrou → saiu → agora → sobra para o mês seguinte). Nunca lançar o saldo como receita fixa.
 
 ### Projeção (`lib/projection.ts`)
 12 meses a partir do atual: pendências lançadas + fixos ainda não lançados + estimativa de diversos
