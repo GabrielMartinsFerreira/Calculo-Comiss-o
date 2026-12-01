@@ -141,6 +141,9 @@ export function EntryForm({ open, onOpenChange, competencia, initialMode = "desp
       const account_id = form.account_id || null;
       const isCard = form.payment_method === "Cartão de Crédito";
       const credit_card_id = isCard ? form.credit_card_id || null : null;
+      if (isCard && showPayment && !credit_card_id) {
+        throw new Error(cards.length ? "Escolha em qual cartão caiu essa compra — sem isso ela não entra na fatura." : "Cadastre o cartão em Contas → Cartões primeiro.");
+      }
 
       if (mode === "emprestimo") {
         if (!(amount > 0)) throw new Error("Informe o valor da parcela");
@@ -329,7 +332,10 @@ export function EntryForm({ open, onOpenChange, competencia, initialMode = "desp
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label className="text-xs text-zinc-400">Pagamento</Label>
-                <select className={selectCls} value={form.payment_method} onChange={(e) => set("payment_method", e.target.value as PaymentMethod)}>
+                <select className={selectCls} value={form.payment_method} onChange={(e) => {
+                  const pm = e.target.value as PaymentMethod;
+                  setForm((p) => ({ ...p, payment_method: pm, credit_card_id: pm === "Cartão de Crédito" && !p.credit_card_id ? cards[0]?.id ?? "" : p.credit_card_id }));
+                }}>
                   {PAYMENT_METHODS.map((p) => <option key={p} value={p}>{p}</option>)}
                 </select>
               </div>

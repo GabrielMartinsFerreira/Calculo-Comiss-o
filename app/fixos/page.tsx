@@ -138,7 +138,7 @@ export default function FixosPage() {
                           <span>{t.day_of_month ? `todo dia ${t.day_of_month}` : "sem dia fixo"}</span>
                           <span>· {t.category}</span>
                           {t.payment_method === "Cartão de Crédito" && (
-                            <span className="inline-flex items-center gap-0.5 text-pink-400/70"><CardIcon className="h-3 w-3" />{cards.find((c) => c.id === t.credit_card_id)?.name ?? "cartão"}</span>
+                            <span className="inline-flex items-center gap-0.5 text-pink-400/70"><CardIcon className="h-3 w-3" />{cards.find((c) => c.id === t.credit_card_id)?.name ?? <span className="text-amber-400">sem cartão escolhido — não entra na fatura</span>}</span>
                           )}
                           {st === "pausado" && <span className="text-amber-400">· pausado</span>}
                           {st === "encerrado" && <span className="text-zinc-500">· encerrado em {formatMonthYearShort(t.end_month!)}</span>}
@@ -211,8 +211,10 @@ function TemplateForm({ open, onOpenChange, editing, initialKind, onSaved }: {
   initialKind: Kind;
   onSaved: () => void;
 }) {
-  const { categoriesOf, cards, accounts, defaultAccount } = useFinanceRefs();
+  const { categoriesOf, cards, accounts, defaultAccount, month: selectedMonth } = useFinanceRefs();
   const today = getCurrentCompetencia();
+  // Fixo novo começa no mês que está aberto no app (ex.: cadastrando o Amil de novembro com novembro aberto).
+  const startDefault = selectedMonth || today;
   const [kind, setKind] = useState<Kind>(initialKind);
   const [f, setF] = useState({ description: "", amount: "", category: "", day: "", payment_method: "Pix" as PaymentMethod, credit_card_id: "", account_id: "", start_month: today, end_month: "", applyFrom: today });
   const [saving, setSaving] = useState(false);
@@ -231,7 +233,7 @@ function TemplateForm({ open, onOpenChange, editing, initialKind, onSaved }: {
       });
     } else {
       setKind(initialKind);
-      setF({ description: "", amount: "", category: "", day: "", payment_method: "Pix", credit_card_id: "", account_id: "", start_month: today, end_month: "", applyFrom: today });
+      setF({ description: "", amount: "", category: "", day: "", payment_method: "Pix", credit_card_id: "", account_id: "", start_month: startDefault, end_month: "", applyFrom: today });
     }
   }, [open, editing?.id, initialKind]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -247,6 +249,9 @@ function TemplateForm({ open, onOpenChange, editing, initialKind, onSaved }: {
       if (!(amount >= 0)) throw new Error("Valor inválido");
       const day = f.day ? parseInt(f.day) : null;
       const isCard = kind === "despesa" && f.payment_method === "Cartão de Crédito";
+      if (isCard && !f.credit_card_id) {
+        throw new Error(cards.length ? "Escolha em qual cartão cai essa cobrança — sem isso ela não entra em nenhuma fatura." : "Cadastre o cartão em Contas → Cartões primeiro.");
+      }
       const payload = {
         kind, description: f.description.trim(), category: f.category, amount, day_of_month: day,
         payment_method: kind === "despesa" ? f.payment_method : null,
@@ -318,7 +323,11 @@ function TemplateForm({ open, onOpenChange, editing, initialKind, onSaved }: {
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label className="text-xs text-zinc-400">Pagamento</Label>
-                <select className={selectCls} value={f.payment_method} onChange={(e) => set("payment_method", e.target.value as PaymentMethod)}>
+                <select className={selectCls} value={f.payment_method} onChange={(e) => {
+                  const pm = e.target.value as PaymentMethod;
+                  // escolheu cartão: já seleciona o cartão se houver um só (ou o primeiro)
+                  setF((p) => ({ ...p, payment_method: pm, credit_card_id: pm === "Cartão de Crédito" && !p.credit_card_id ? cards[0]?.id ?? "" : p.credit_card_id }));
+                }}>
                   {PAYMENT_METHODS.map((p) => <option key={p} value={p}>{p}</option>)}
                 </select>
               </div>
@@ -349,6 +358,7 @@ function TemplateForm({ open, onOpenChange, editing, initialKind, onSaved }: {
                 {!months.includes(f.start_month) && <option value={f.start_month}>{formatMonthYear(f.start_month)}</option>}
                 {months.map((m) => <option key={m} value={m}>{formatMonthYear(m)}</option>)}
               </select>
+              <p className="text-[11px] text-zinc-600">Aparece sozinho deste mês em diante — pode ser um mês que já passou.</p>
             </div>
             <div className="space-y-1.5">
               <Label className="text-xs text-zinc-400">Termina em</Label>
