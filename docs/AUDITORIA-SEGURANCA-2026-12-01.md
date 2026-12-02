@@ -212,3 +212,41 @@ Capacitor** — ferramentas que rodam na sua máquina, não vão para o site. Co
 A migração foi validada num Postgres local descartável (PGlite) que replica o estado atual do banco:
 **19/19 verificações OK**, incluindo reproduzir o M1 antes e confirmar o bloqueio depois, e rodar
 duas vezes seguidas sem erro.
+
+---
+
+## Teste dinâmico (caixa-preta) — 01/12/2026, à noite
+
+Ataques reais, **não destrutivos**, contra a produção (`calculo-comiss-o.vercel.app`) e a API do
+Supabase usando só a chave **anon** (a mesma que qualquer visitante tem). Escritas foram testadas com
+filtro que não casa com nenhuma linha (`DELETE ?id=eq.0000…`), então nada foi alterado.
+Script: 79 verificações.
+
+### O que ainda está aberto
+| # | Achado | Prova | Causa |
+|---|--------|-------|-------|
+| D1 | **Migração 017 não aplicada** | `GET /rest/v1/<tabela>` como anon → `200 []` (deveria ser `42501`); `DELETE` como anon → `204`; `rpc/get_monthly_totals` como anon → `200 []` | Arquivo existe, mas não foi rodado no SQL Editor. Hoje o RLS é a **única** tranca (M1 e M2 continuam válidos) |
+| D2 | **Cadastro público ligado** | `GET /auth/v1/settings` → `disable_signup: false` | A3 — ajuste no painel ainda não feito |
+| D3 | **Correções de código não publicadas** | resposta com `X-Powered-By: Next.js`; `origin/master` sem o commit `b84d061` | Next 16.3.3 (vulnerável, A1) e cookie sem `Secure`/30 dias (M3) continuam em produção até o push |
+
+### O que resistiu (PASS)
+- Anon **não lê nenhuma linha** das 18 tabelas; OpenAPI (`/rest/v1/`) não lista tabelas (`401`).
+- Funções de trigger não são chamáveis por RPC; GraphQL desligado; nenhum bucket de Storage.
+- **JWT forjado** (`alg: none`, `role: service_role`) recusado pela API (`401`) e pelo Auth (`403`).
+- **Cookie de sessão falso** no site → redirecionado para `/login` (o `proxy.ts` valida no servidor).
+- Todas as páginas privadas exigem login; `/api/checkout` e `/api/portal` → `401`;
+  webhook da Stripe com assinatura falsa → `400`, sem stack trace; CORS não libera origem estranha.
+- HTTP → HTTPS (`308`); CSP, HSTS (preload), `X-Frame-Options`, `nosniff`, `Referrer-Policy`,
+  `Permissions-Policy` presentes.
+- `.env`, `.git`, `package.json`, migrações, `backups/` **não** acessíveis; sem source maps públicos;
+  os 18 arquivos JS públicos (1,1 MB) só contêm o JWT de papel `anon` — nenhuma chave Stripe/service_role.
+- Sem open redirect (`?next=`, `?redirect=`, `//evil`) nem XSS refletido na tela de login.
+- Histórico do git: os únicos "segredos" encontrados são **placeholders** do `.env.local.example`
+  (`sk_live_aqui`, `whsec_gerado…`).
+- `npm audit --omit=dev`: 1 alto (`brace-expansion`, via `workbox-build`, só roda no build) →
+  corrigido com `npm audit fix` sem `--force` → **0 vulnerabilidades** em produção.
+
+### Não testado (precisa de uma 2ª conta ou de senha)
+Isolamento entre usuários **logados** (IDOR) — já validado no PGlite na auditoria estática;
+rate limit/força bruta no login (evitado de propósito: não se testa senha em produção);
+senha vazada (M4).
